@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "切换菜单",
     "toggleLanguage": "切换语言",
-    "githubRepository": "GitHub 仓库"
+    "githubRepository": "GitHub 仓库",
+    "watch": "监控",
+    "extension": "扩展",
+    "report": "反馈",
+    "star": "标星"
   },
   "sidebar": {
     "target": "目标",
@@ -359,6 +363,21 @@
     "resume": "恢复监视列表",
     "paused": "已暂停",
     "failedToToggle": "更新监视列表失败"
+  },
+  "compare": {
+    "title": "扫描对比",
+    "scanA": "扫描 A",
+    "scanB": "扫描 B",
+    "field": "字段",
+    "noDifferences": "未发现差异",
+    "back": "返回",
+    "showUnchanged": "显示未更改",
+    "added": "新增",
+    "removed": "删除",
+    "changed": "变更",
+    "unchanged": "未更改",
+    "failedToLoad": "加载一个或两个扫描失败",
+    "scansNotFound": "未找到扫描"
   },
   "common": {
     "copy": "复制",

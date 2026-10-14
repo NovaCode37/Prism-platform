@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Открыть или закрыть меню",
     "toggleLanguage": "Сменить язык",
-    "githubRepository": "Репозиторий на GitHub"
+    "githubRepository": "Репозиторий на GitHub",
+    "watch": "Следить",
+    "extension": "Расширение",
+    "report": "Сообщить",
+    "star": "Звезда"
   },
   "sidebar": {
     "target": "Цель",
@@ -359,6 +363,21 @@
     "resume": "Возобновить список",
     "paused": "Приостановлено",
     "failedToToggle": "Не удалось обновить список"
+  },
+  "compare": {
+    "title": "Сравнение сканирований",
+    "scanA": "Сканирование A",
+    "scanB": "Сканирование B",
+    "field": "Поле",
+    "noDifferences": "Различий не найдено",
+    "back": "Назад",
+    "showUnchanged": "Показать без изменений",
+    "added": "добавлено",
+    "removed": "удалено",
+    "changed": "изменено",
+    "unchanged": "без изменений",
+    "failedToLoad": "Не удалось загрузить одно или оба сканирования",
+    "scansNotFound": "Сканирования не найдены"
   },
   "common": {
     "copy": "Скопировать",

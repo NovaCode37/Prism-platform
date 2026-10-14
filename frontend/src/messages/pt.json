@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Alternar menu",
     "toggleLanguage": "Alternar idioma",
-    "githubRepository": "Repositório do GitHub"
+    "githubRepository": "Repositório do GitHub",
+    "watch": "Monitorar",
+    "extension": "Extensão",
+    "report": "Relatar",
+    "star": "Estrela"
   },
   "sidebar": {
     "target": "Alvo",
@@ -359,6 +363,21 @@
     "resume": "Retomar lista",
     "paused": "Pausado",
     "failedToToggle": "Falha ao atualizar a lista"
+  },
+  "compare": {
+    "title": "Comparação de varreduras",
+    "scanA": "Varredura A",
+    "scanB": "Varredura B",
+    "field": "Campo",
+    "noDifferences": "Nenhuma diferença encontrada",
+    "back": "Voltar",
+    "showUnchanged": "Mostrar inalterados",
+    "added": "adicionado",
+    "removed": "removido",
+    "changed": "alterado",
+    "unchanged": "inalterado",
+    "failedToLoad": "Falha ao carregar uma ou ambas as varreduras",
+    "scansNotFound": "Varreduras não encontradas"
   },
   "common": {
     "copy": "Copiar",

@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Mostra o nascondi il menu",
     "toggleLanguage": "Cambia lingua",
-    "githubRepository": "Repository GitHub"
+    "githubRepository": "Repository GitHub",
+    "watch": "Osserva",
+    "extension": "Estensione",
+    "report": "Segnala",
+    "star": "Stella"
   },
   "sidebar": {
     "target": "Obiettivo",
@@ -360,7 +364,22 @@
     "paused": "In pausa",
     "failedToToggle": "Impossibile aggiornare la lista"
   },
-    "common": {
+  "compare": {
+    "title": "Confronto scansioni",
+    "scanA": "Scansione A",
+    "scanB": "Scansione B",
+    "field": "Campo",
+    "noDifferences": "Nessuna differenza trovata",
+    "back": "Indietro",
+    "showUnchanged": "Mostra invariati",
+    "added": "aggiunto",
+    "removed": "rimosso",
+    "changed": "modificato",
+    "unchanged": "invariato",
+    "failedToLoad": "Impossibile caricare una o entrambe le scansioni",
+    "scansNotFound": "Scansioni non trovate"
+  },
+  "common": {
     "copy": "Copia",
     "copied": "Copiato!",
     "copyFailed": "Copia non riuscita",

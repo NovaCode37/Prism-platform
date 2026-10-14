@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Menüyü aç/kapat",
     "toggleLanguage": "Dili değiştir",
-    "githubRepository": "GitHub deposu"
+    "githubRepository": "GitHub deposu",
+    "watch": "İzle",
+    "extension": "Uzantı",
+    "report": "Bildir",
+    "star": "Yıldız"
   },
   "sidebar": {
     "target": "Hedef",
@@ -359,6 +363,21 @@
     "resume": "İzleme listesini sürdür",
     "paused": "Duraklatıldı",
     "failedToToggle": "İzleme listesi güncellenemedi"
+  },
+  "compare": {
+    "title": "Tarama Karşılaştırması",
+    "scanA": "Tarama A",
+    "scanB": "Tarama B",
+    "field": "Alan",
+    "noDifferences": "Fark bulunamadı",
+    "back": "Geri",
+    "showUnchanged": "Değişmeyenleri göster",
+    "added": "eklendi",
+    "removed": "kaldırıldı",
+    "changed": "değiştirildi",
+    "unchanged": "değişmedi",
+    "failedToLoad": "Taramalardan biri veya her ikisi yüklenemedi",
+    "scansNotFound": "Taramalar bulunamadı"
   },
   "common": {
     "copy": "Kopyala",
