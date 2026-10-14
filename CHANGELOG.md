@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.13.0] — 2026-10-14
+
+Again almost entirely contributor work from Hacktoberfest. Names are on the pull requests.
+
+### Added
+- **`prism modules`** lists every module `-m` accepts, which API keys each one needs and whether they are set (#433, #505). It also says whether maigret, which runs as a separate program, can actually be found (#514, #516).
+- **`docs/CLI.md`**, a reference for every CLI command, flag and exit code (#512, #526).
+
+### Changed
+- **The dark-web mirror search finds results again.** Ahmia started requiring a token from its home page, so every search was redirected and came back empty, and DarkSearch no longer exists. The module now fetches the token first, DarkSearch is gone, and a failed search reports an error instead of a clean "nothing found" (#535, #536).
+- **Email header analysis finds IPv6 origins** and judges addresses with `ipaddress.is_global`, so CGNAT, link-local and other non-public ranges no longer pass as the sender's IP (#456, #545).
+- **The MAC lookup tells an unknown vendor from a failure.** A `404` from macvendors.com is reported as "vendor not registered", a `429` as rate limited, the lookup goes through `MODULE_PROXY`, and only successful answers are cached (#539, #556).
+- **More modules report how a lookup ended:** AbuseIPDB (#524), the GitHub user lookup (#525), `qr_decoder` (#537) and `hlr_lookup` (#538).
+- **Cards keep partial data from a rate-limited module** and show an error card with a retry button when a module fails, instead of rendering nothing (#453, #506).
+- **Scan comparison ignores fields that change on every run** (timings, timestamps) and compares found accounts one by one, so two scans that found the same accounts show no differences (#521, #522).
+- **Translations:** the field labels inside the result cards (#528), the email card warnings (#519, #523), the empty and loading states (#511, #515), and the scan comparison view and top bar buttons (#547, #551).
+- Test tooling moved to `requirements-dev.txt`, and the unused `dataclasses-json` is gone from the runtime requirements (#533, #544).
+- The release image is built only after the full CI pipeline passes on the tagged commit (#529).
+
+### Fixed
+- The Topbar clock no longer sets state inside an effect (part of #411, #507).
+
+### Tests
+- The HTML and PDF report templates are rendered in CI (#503), `darkweb_search` has tests for each source's failure (#504), `qr_decoder` has tests for its classification table and API fallback (#413, #555), and the OPSEC risk levels are checked to agree between backend and frontend (#508).
+
+---
+
 ## [2.12.1] — 2026-10-06
 
 ### Fixed
