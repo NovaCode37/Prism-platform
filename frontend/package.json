@@ -1,6 +1,6 @@
 {
   "name": "prism-frontend",
-  "version": "2.11.0",
+  "version": "2.13.0",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",
@@ -11,12 +11,15 @@
     "test:i18n": "node scripts/test-i18n-keys.mjs",
     "test:scan-target": "node scripts/test-scan-target.mjs",
     "test:encoder": "node scripts/test-encoder.mjs",
-    "test:i18n-lookup": "node scripts/test-i18n-lookup.mjs"
+    "test:i18n-lookup": "node scripts/test-i18n-lookup.mjs",
+    "test:version": "node scripts/test-version-sync.mjs",
+    "test:risk-levels": "node scripts/test-risk-levels.mjs",
+    "test:scan-diff": "node scripts/test-scan-diff.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "lucide-react": "^0.577.0",
-    "next": "^16.3.5",
+    "next": "^16.3.8",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
@@ -27,7 +30,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.3.5",
+    "eslint-config-next": "^16.3.8",
     "postcss": "^8",
     "tailwindcss": "^3.4.0",
     "typescript": "^5"

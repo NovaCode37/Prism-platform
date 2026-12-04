@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -62,6 +63,77 @@ MODULES_BY_TARGET_TYPE: Dict[str, tuple[str, ...]] = {
 ALL_MODULES = tuple(
     dict.fromkeys(m for mods in MODULES_BY_TARGET_TYPE.values() for m in mods)
 )
+
+REQUIRED_ENV: Dict[str, tuple[str, ...]] = {
+    "virustotal": ("VIRUSTOTAL_API_KEY",),
+    "abuseipdb": ("ABUSEIPDB_API_KEY",),
+    "censys": ("CENSYS_PAT", "CENSYS_API_KEY"),
+    "hudsonrock": ("HUDSONROCK_ENABLED",),
+    "lunar": ("LUNAR_ENABLED",),
+}
+
+OPTIONAL_ENV: Dict[str, tuple[str, ...]] = {
+    "geoip": ("IPINFO_API_KEY",),
+    "shodan": ("SHODAN_API_KEY",),
+    "leaks": ("HIBP_API_KEY", "LEAK_LOOKUP_API_KEY"),
+    "hlr": ("NUMVERIFY_API_KEY",),
+    "telegram": ("TELEGRAM_BOT_TOKEN",),
+}
+
+
+def _env_is_set(name: str) -> bool:
+    value = os.getenv(name, "").strip()
+    if name.endswith("_ENABLED"):
+        return value.lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+# Modules that run a separate program instead of needing a key. Without it they are reported
+# `skipped` at scan time, so the listing has to say whether it was found.
+REQUIRED_BINARY: Dict[str, str] = {
+    "maigret": "maigret",
+}
+
+
+def _find_maigret() -> Optional[str]:
+    """Where maigret would be run from, looked up the way modules/maigret_wrapper.py does it:
+    MAIGRET_BIN first, then the project's venv-maigret, then PATH. Nothing is executed."""
+    custom = os.getenv("MAIGRET_BIN")
+    if custom and os.path.isfile(custom):
+        return custom
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    for path in (
+        os.path.join(project_root, "venv-maigret", "bin", "maigret"),
+        os.path.join(project_root, "venv-maigret", "Scripts", "maigret.exe"),
+    ):
+        if os.path.isfile(path):
+            return path
+    return shutil.which("maigret")
+
+
+_BINARY_FINDERS = {"maigret": _find_maigret}
+
+
+def describe_modules(scan_type: Optional[str] = None) -> Dict[str, List[Dict[str, Any]]]:
+    types = [scan_type] if scan_type else list(MODULES_BY_TARGET_TYPE)
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for t in types:
+        rows = []
+        for name in MODULES_BY_TARGET_TYPE[t]:
+            env = REQUIRED_ENV.get(name) or OPTIONAL_ENV.get(name) or ()
+            row: Dict[str, Any] = {
+                "name": name,
+                "env": list(env),
+                "key": "required" if name in REQUIRED_ENV else ("optional" if env else None),
+                "configured": any(_env_is_set(v) for v in env) if env else None,
+            }
+            binary = REQUIRED_BINARY.get(name)
+            if binary is not None:
+                row["requires"] = binary
+                row["found"] = _BINARY_FINDERS[binary]() is not None
+            rows.append(row)
+        out[t] = rows
+    return out
 
 
 def normalize_target(target: str) -> str:
@@ -406,6 +478,16 @@ def build_parser() -> argparse.ArgumentParser:
     scan_p.add_argument("--verbose", "-v", action="store_true", default=False, help="Print progress to stderr")
     scan_p.add_argument("--quiet", "-q", action="store_true", default=False, help="Print only the result (suppress banners and progress)")
 
+    modules_p = sub.add_parser("modules", help="List the modules -m accepts and which API keys they need")
+    modules_p.add_argument(
+        "--type", "-t",
+        dest="scan_type",
+        choices=list(MODULES_BY_TARGET_TYPE),
+        default=None,
+        help="Only list modules for this target type",
+    )
+    modules_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
+
     watch_p = sub.add_parser("watchlist", help="Manage scheduled re-scans")
     watch_p.set_defaults(watch_parser=watch_p)
     watch_sub = watch_p.add_subparsers(dest="watch_command")
@@ -442,6 +524,32 @@ def _fmt_ts(ts: Optional[float]) -> str:
     if not ts:
         return "-"
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+
+
+def run_modules(args: argparse.Namespace) -> int:
+    listing = describe_modules(args.scan_type)
+    if args.fmt_json:
+        print(json.dumps(listing, indent=2))
+        return 0
+    for scan_type, rows in listing.items():
+        print(scan_type)
+        for row in rows:
+            if "requires" in row:
+                state = "found" if row["found"] else "binary not found, skipped at scan time"
+                print(f"  {row['name']:<18} {'program: ' + row['requires']:<36} {state}")
+                continue
+            if not row["env"]:
+                print(f"  {row['name']}")
+                continue
+            env = " / ".join(row["env"])
+            if row["configured"]:
+                state = "set"
+            elif row["key"] == "required":
+                state = "not set, skipped at scan time"
+            else:
+                state = "not set, runs with less data"
+            print(f"  {row['name']:<18} {env:<36} {row['key']}, {state}")
+    return 0
 
 
 def run_watchlist(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -506,6 +614,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.command is None:
         parser.print_help()
         sys.exit(1)
+
+    if args.command == "modules":
+        sys.exit(run_modules(args))
 
     if args.command == "watchlist":
         sys.exit(run_watchlist(args, parser))

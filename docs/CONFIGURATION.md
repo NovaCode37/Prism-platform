@@ -154,11 +154,12 @@ prism.example.com {
 | `VIRUSTOTAL_API_KEY`              | Threat intelligence                  | 500 req/day      |
 | `ABUSEIPDB_API_KEY`               | IP abuse score                       | 1000 req/day     |
 | `SHODAN_API_KEY`                  | Port scan + CVE lookup               | Free tier        |
-| `CENSYS_API_ID` + `CENSYS_API_SECRET` | Host & certificate search        | 250 req/mo       |
+| `CENSYS_PAT` (alias `CENSYS_API_KEY`) | Host lookup by IP                | Credit-based     |
 | `OPENROUTER_API_KEY`              | AI summary (Nvidia Nemotron)         | Free tier        |
 | `GROQ_API_KEY`                    | AI fallback (Llama-3 instant)        | Free tier        |
 | `TELEGRAM_BOT_TOKEN`              | Telegram user lookup                 | Free             |
 | `LEAK_LOOKUP_API_KEY`             | Breach database                      | Limited free     |
+| `GITHUB_TOKEN`                    | GitHub recon, 5,000 req/h instead of 60 | Free          |
 
 ## Variables
 
@@ -169,6 +170,7 @@ prism.example.com {
 | `ALLOW_ANON_API`     | Allows unauthenticated local/demo API requests without a key | No | `true` for local/demo, `false` for production |
 | `PRISM_DEMO_MODE`    | Shows the public demo notice in the UI | No | `true` only for the demo compose setup |
 | `NUMVERIFY_API_KEY`  | Validates phone numbers                           | No   | Numverify dashboard             |
+| `NUMVERIFY_ALLOW_HTTP` | Retries Numverify over plain HTTP when the plan refuses HTTPS (error 105). Sends the API key and the phone number unencrypted, so anyone on the path, including your proxy, can read both. Off unless set to `1` | No | Only if your Numverify plan has no HTTPS |
 | `LEAK_LOOKUP_API_KEY`| Searches Data Breaches for Leaked Credentials     | No   | LeakLookup API dashboard        |
 | `HIBP_API_KEY`       | Checks if Email/Passwords have been compromised   | No   | HIBP Developer Portal           |
 | `IPINFO_API_KEY`     | Fetches geolocation and ASN details for IP addresses| No | IPInfo.io Dashboard             |
@@ -176,8 +178,11 @@ prism.example.com {
 | `ABUSEIPDB_API_KEY`  |Checks if an IP address has been reported for malicious activity | No | AbuseIPDB Dashboard  |
 | `SHODAN_API_KEY`     |Searches for internet-connected devices and open ports | No | Shodan Developer Dashboard     |
 | `TELEGRAM_BOT_TOKEN` | Sends automated scan alerts and reports directly to a Telegram channel | No | Telegram BotFather |
-| `CENSYS_API_ID`      | Authenticates attack surface and internet-wide scanning queries | No | Censys Search Console |
-| `CENSYS_API_SECRET`  | Paired with CENSYS_API_ID for Censys data access | No | Censys Search Console |
+| `GITHUB_TOKEN`       | Optional token for the GitHub API. Without it the unauthenticated limit is 60 requests an hour. A fine-grained token with no permissions works for public profile reads. | No | GitHub Developer Settings |
+| `MAIGRET_BIN`        | Path to a `maigret` binary when it is not on `PATH` | No | System path |
+| `MAIGRET_MAX_RUNTIME`| Seconds before a maigret search is stopped (default 600) | No | Set an integer value |
+| `CENSYS_PAT`         | Personal access token for the Censys Platform API. `CENSYS_API_KEY` is accepted as an alias | No | Censys Platform: My Account > Personal Access Tokens > Create New Token |
+| `CENSYS_ORG_ID`      | Organization ID sent with each Censys request. Needed only when the token belongs to a Starter or Enterprise organization; leave empty for a free personal account | No | Shown under "Current Organization" on the Personal Access Tokens page |
 | `ALLOWED_ORIGINS`    | Configures CORS settings to restrict which frontend domains can talk to your backend | No | Set to a comma-separated list of domains |
 | `PRISM_BASE_PATH`    | Public backend path prefix for reverse proxy subpath deployments | No | Set to `/prism` or leave empty |
 | `PRISM_UI_API_KEY`   | Public browser UI key injected into the Docker-served UI | No | Use an accepted UI-scoped value from `API_KEYS` |

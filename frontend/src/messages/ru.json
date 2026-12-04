@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Открыть или закрыть меню",
     "toggleLanguage": "Сменить язык",
-    "githubRepository": "Репозиторий на GitHub"
+    "githubRepository": "Репозиторий на GitHub",
+    "watch": "Следить",
+    "extension": "Расширение",
+    "report": "Сообщить",
+    "star": "Звезда"
   },
   "sidebar": {
     "target": "Цель",
@@ -141,6 +145,7 @@
       "totalSent": "Всего отправлено",
       "transactions": "Транзакций",
       "openExplorer": "Открыть в обозревателе блоков",
+      "priceUnavailable": "Цена недоступна",
       "notFound": "Не найдено"
     },
     "qr": {
@@ -198,6 +203,7 @@
       "dmarc": "DMARC",
       "origin": "Источник",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "Город",
       "country": "Страна",
       "org": "Организация",
@@ -218,6 +224,18 @@
       "decode": "Декодировать",
       "output": "Результат",
       "invalid": "Некорректные данные для выбранного режима."
+    },
+    "subnet": {
+      "calculate": "Рассчитать",
+      "networkAddress": "Адрес сети",
+      "subnetMask": "Маска подсети",
+      "wildcardMask": "Обратная маска",
+      "broadcastAddress": "Широковещательный адрес",
+      "firstUsableIp": "Первый доступный IP",
+      "lastUsableIp": "Последний доступный IP",
+      "usableHosts": "Доступные хосты",
+      "totalAddresses": "Всего адресов",
+      "ipType": "Тип IP"
     },
     "jwt": {
       "title": "Декодер JWT",
@@ -247,6 +265,11 @@
     "mdReport": "Скачать Markdown",
     "copyCurl": "Скопировать как cURL",
     "scanAnother": "Новое сканирование",
+    "github": {
+      "repositoriesScanned": "Просмотрено репозиториев",
+      "notChecked": "не проверено",
+      "commitEmailsNotChecked": "Электронные адреса коммитов не проверялись"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -279,7 +302,7 @@
       "infrastructure": { "label": "Инфраструктура", "tooltip": "Открытые сервисы и порты, слабая гигиена DNS/WHOIS, попадания в базы угроз (threat intel)." },
       "web_security": { "label": "Веб-безопасность", "tooltip": "TLS, заголовки безопасности, Certificate Transparency, архивные чувствительные пути." }
     },
-    "common": { "yes": "Да", "no": "Нет", "unknown": "Неизвестно", "points": "б." },
+    "common": { "yes": "Да", "no": "Нет", "unknown": "Неизвестно", "points": "б.", "moduleRetry": "Нажмите кнопку обновления, чтобы попробовать снова.", "skippedKeyHint": "добавьте {key} в .env, чтобы включить этот модуль.", "skippedHint": "добавьте ключ в .env, чтобы включить этот модуль.", "noSecurityFindings": "Проблем безопасности не найдено", "noDnsRecords": "DNS-записи не найдены", "noThreats": "Угроз не обнаружено" },
     "findings": { "title": "Замечания по безопасности", "none": "Замечаний по безопасности нет" },
     "whois": { "title": "Данные WHOIS", "registrar": "Регистратор", "organization": "Организация", "country": "Страна", "created": "Создан", "expires": "Истекает", "emails": "Email", "nameServers": "DNS-серверы" },
     "dns": { "title": "DNS-записи" },
@@ -293,7 +316,7 @@
     "wayback": { "title": "Wayback Machine", "summaryFmt": "Снимков: {n} · Первый: {first} · Последний: {last}", "recent": "Недавние снимки", "sensitive": "Чувствительные URL в архиве" },
     "emailrep": { "title": "Репутация email", "reputation": "Репутация", "suspicious": "Подозрительный", "validMx": "Корректная MX-запись", "deliverable": "Доставка возможна", "spf": "SPF", "dmarc": "DMARC", "domainRep": "Репутация домена", "mxRecords": "MX-записи", "disposableWarn": "⚠ Обнаружен одноразовый email", "spoofableWarn": "⚠ Домен можно подделать (нет SPF/DMARC)", "freeProvider": "Бесплатный почтовый сервис" },
     "smtp": { "title": "Проверка SMTP", "exists": "Существует", "connect": "SMTP-соединение", "catchAllWarn": "⚠ Сервер catch-all (принимает любой адрес)", "details": "Подробности" },
-    "breaches": { "title": "Проверка утечек", "found": "Найдено утечек", "breachedServices": "Скомпрометированные сервисы", "total": "Всего утечек" },
+    "breaches": { "title": "Проверка утечек", "found": "Найдено утечек", "breachedServices": "Скомпрометированные сервисы", "total": "Всего утечек", "none": "Утечек не найдено" },
     "dorks": { "title": "Google Dorks" },
     "phone": { "title": "Разведка по телефону", "valid": "Корректный", "country": "Страна", "countryCode": "Код страны", "region": "Регион", "carrier": "Оператор", "lineType": "Тип линии", "timezones": "Часовые пояса", "ownerName": "Владелец", "address": "Адрес" },
     "telegram": { "title": "Профиль Telegram", "found": "Найден", "username": "Имя пользователя", "name": "Имя", "bio": "О себе", "type": "Тип", "followers": "Подписчики" },
@@ -307,7 +330,8 @@
     "emailsCopied": "Адреса почты скопированы!",
     "filterPlatforms": "Фильтр по платформам…",
     "searchGoogle": "Искать в Google",
-    "sendMessage": "Отправить сообщение"
+    "sendMessage": "Отправить сообщение",
+    "fields": {"copyIp": "Копировать IP", "copyTarget": "Копировать цель", "copyEmail": "Копировать email", "copyDomain": "Копировать домен", "copyDnsRecord": "Копировать DNS запись", "copySubdomain": "Копировать поддомен", "copyUsernameUrl": "Копировать URL", "copyShodanPort": "Копировать порт", "copyPort": "Копировать порт", "copyOnionUrl": "Копировать .onion URL", "copySummary": "Копировать сводку", "company": "Компания", "location": "Локация", "blog": "Блог", "twitter": "Twitter", "publicRepos": "Публичные репозитории", "totalStars": "Всего звезд", "joined": "Присоединился", "displayName": "Отображаемое имя", "totalCompromised": "Всего скомпрометировано", "employees": "Сотрудники", "users": "Пользователи", "thirdParties": "Третьи стороны", "passwordsAnalysed": "Проанализировано паролей", "tooWeak": "Слишком слабый", "weak": "Слабый", "strong": "Сильный", "recordsFound": "Найдено записей", "corporateServices": "Корпоративные сервисы", "userServices": "Пользовательские сервисы", "period": "Период", "totalEvents": "Всего событий", "infostealerEvents": "События Infostealer", "dataBreachEvents": "События утечки", "employeeEvents": "События сотрудников", "clientEvents": "События клиентов", "firstSeen": "Впервые замечен", "lastSeen": "Последний раз замечен"}
   },
   "watchlist": {
     "title": "Списки наблюдения",
@@ -339,6 +363,21 @@
     "resume": "Возобновить список",
     "paused": "Приостановлено",
     "failedToToggle": "Не удалось обновить список"
+  },
+  "compare": {
+    "title": "Сравнение сканирований",
+    "scanA": "Сканирование A",
+    "scanB": "Сканирование B",
+    "field": "Поле",
+    "noDifferences": "Различий не найдено",
+    "back": "Назад",
+    "showUnchanged": "Показать без изменений",
+    "added": "добавлено",
+    "removed": "удалено",
+    "changed": "изменено",
+    "unchanged": "без изменений",
+    "failedToLoad": "Не удалось загрузить одно или оба сканирования",
+    "scansNotFound": "Сканирования не найдены"
   },
   "common": {
     "copy": "Скопировать",

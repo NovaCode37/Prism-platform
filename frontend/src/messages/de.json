@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Menü umschalten",
     "toggleLanguage": "Sprache wechseln",
-    "githubRepository": "GitHub-Repository"
+    "githubRepository": "GitHub-Repository",
+    "watch": "Überwachen",
+    "extension": "Erweiterung",
+    "report": "Melden",
+    "star": "Stern"
   },
   "sidebar": {
     "target": "Ziel",
@@ -141,6 +145,7 @@
       "totalSent": "Gesamt gesendet",
       "transactions": "Transaktionen",
       "openExplorer": "Explorer öffnen",
+      "priceUnavailable": "Preis nicht verfügbar",
       "notFound": "Nicht gefunden"
     },
     "qr": {
@@ -198,6 +203,7 @@
       "dmarc": "DMARC",
       "origin": "Herkunft",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "Stadt",
       "country": "Land",
       "org": "Organisation",
@@ -218,6 +224,18 @@
       "decode": "Dekodieren",
       "output": "Ausgabe",
       "invalid": "Ungültige Eingabe für den gewählten Modus."
+    },
+    "subnet": {
+      "calculate": "Berechnen",
+      "networkAddress": "Netzwerkadresse",
+      "subnetMask": "Subnetzmaske",
+      "wildcardMask": "Wildcard-Maske",
+      "broadcastAddress": "Broadcast-Adresse",
+      "firstUsableIp": "Erste nutzbare IP",
+      "lastUsableIp": "Letzte nutzbare IP",
+      "usableHosts": "Nutzbare Hosts",
+      "totalAddresses": "Adressen gesamt",
+      "ipType": "IP-Typ"
     },
     "jwt": {
       "title": "JWT-Decoder",
@@ -247,6 +265,11 @@
     "mdReport": "Markdown herunterladen",
     "copyCurl": "Als cURL kopieren",
     "scanAnother": "Neuer Scan",
+    "github": {
+      "repositoriesScanned": "Durchsuchte Repositories",
+      "notChecked": "nicht überprüft",
+      "commitEmailsNotChecked": "Commit-E-Mails wurden nicht überprüft"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -279,7 +302,7 @@
       "infrastructure": { "label": "Infrastruktur", "tooltip": "Exponierte Dienste, offene Ports, schwache DNS/WHOIS-Hygiene, Threat-Intel-Treffer." },
       "web_security": { "label": "Web-Sicherheit", "tooltip": "TLS, Sicherheits-Header, Certificate Transparency, archivierte sensible Pfade." }
     },
-    "common": { "yes": "Ja", "no": "Nein", "unknown": "Unbekannt", "points": "Pkt" },
+    "common": { "yes": "Ja", "no": "Nein", "unknown": "Unbekannt", "points": "Pkt", "moduleRetry": "Mit der Aktualisieren-Schaltfläche erneut versuchen.", "skippedKeyHint": "{key} in .env eintragen, um dieses Modul zu aktivieren.", "skippedHint": "den Schlüssel in .env eintragen, um dieses Modul zu aktivieren.", "noSecurityFindings": "Keine Sicherheitsbefunde", "noDnsRecords": "Keine DNS-Einträge gefunden", "noThreats": "Keine Bedrohungen erkannt" },
     "findings": { "title": "Sicherheits-Befunde", "none": "Keine Sicherheits-Befunde" },
     "whois": { "title": "WHOIS-Registrierung", "registrar": "Registrar", "organization": "Organisation", "country": "Land", "created": "Erstellt", "expires": "Läuft ab", "emails": "E-Mails", "nameServers": "Nameserver" },
     "dns": { "title": "DNS-Einträge" },
@@ -293,7 +316,7 @@
     "wayback": { "title": "Wayback Machine", "summaryFmt": "{n} Snapshots · Erster: {first} · Letzter: {last}", "recent": "Neueste Snapshots", "sensitive": "Sensible URLs im Archiv" },
     "emailrep": { "title": "E-Mail-Reputation", "reputation": "Reputation", "suspicious": "Verdächtig", "validMx": "MX gültig", "deliverable": "Zustellbar", "spf": "SPF", "dmarc": "DMARC", "domainRep": "Domain-Reputation", "mxRecords": "MX-Einträge", "disposableWarn": "⚠ Wegwerf-E-Mail erkannt", "spoofableWarn": "⚠ Domain ist fälschbar (kein SPF/DMARC)", "freeProvider": "Kostenloser E-Mail-Anbieter" },
     "smtp": { "title": "SMTP-Überprüfung", "exists": "Existiert", "connect": "SMTP-Verbindung", "catchAllWarn": "⚠ Catch-All-Server (akzeptiert beliebige Adresse)", "details": "Details" },
-    "breaches": { "title": "Leak-Prüfung", "found": "Leaks gefunden", "breachedServices": "Betroffene Dienste", "total": "Leaks gesamt" },
+    "breaches": { "title": "Leak-Prüfung", "found": "Leaks gefunden", "breachedServices": "Betroffene Dienste", "total": "Leaks gesamt", "none": "Keine Leaks gefunden" },
     "dorks": { "title": "Google Dorks" },
     "phone": { "title": "Telefon-Intelligenz", "valid": "Gültig", "country": "Land", "countryCode": "Ländercode", "region": "Region", "carrier": "Anbieter", "lineType": "Anschlussart", "timezones": "Zeitzonen", "ownerName": "Inhaber", "address": "Adresse" },
     "telegram": { "title": "Telegram-Profil", "found": "Gefunden", "username": "Benutzername", "name": "Name", "bio": "Bio", "type": "Typ", "followers": "Follower" },
@@ -307,7 +330,8 @@
     "emailsCopied": "E-Mails kopiert!",
     "filterPlatforms": "Plattformen filtern...",
     "searchGoogle": "Bei Google suchen",
-    "sendMessage": "Nachricht senden"
+    "sendMessage": "Nachricht senden",
+    "fields": {"copyIp": "IP kopieren", "copyTarget": "Ziel kopieren", "copyEmail": "E-Mail kopieren", "copyDomain": "Domain kopieren", "copyDnsRecord": "DNS-Eintrag kopieren", "copySubdomain": "Subdomain kopieren", "copyUsernameUrl": "URL kopieren", "copyShodanPort": "Port kopieren", "copyPort": "Port kopieren", "copyOnionUrl": ".onion-Adresse kopieren", "copySummary": "Zusammenfassung kopieren", "company": "Unternehmen", "location": "Standort", "blog": "Blog", "twitter": "Twitter", "publicRepos": "Öffentliche Repos", "totalStars": "Sterne insgesamt", "joined": "Beigetreten", "displayName": "Anzeigename", "totalCompromised": "Insgesamt kompromittiert", "employees": "Mitarbeiter", "users": "Benutzer", "thirdParties": "Dritte", "passwordsAnalysed": "Analysierte Passwörter", "tooWeak": "Zu schwach", "weak": "Schwach", "strong": "Stark", "recordsFound": "Gefundene Einträge", "corporateServices": "Unternehmensdienste", "userServices": "Benutzerdienste", "period": "Zeitraum", "totalEvents": "Ereignisse insgesamt", "infostealerEvents": "Infostealer-Ereignisse", "dataBreachEvents": "Datenleck-Ereignisse", "employeeEvents": "Mitarbeiter-Ereignisse", "clientEvents": "Kunden-Ereignisse", "firstSeen": "Zuerst gesehen", "lastSeen": "Zuletzt gesehen"}
   },
   "watchlist": {
     "title": "Watchlists",
@@ -340,7 +364,22 @@
     "paused": "Pausiert",
     "failedToToggle": "Watchlist konnte nicht aktualisiert werden"
   },
-    "common": {
+  "compare": {
+    "title": "Scan-Vergleich",
+    "scanA": "Scan A",
+    "scanB": "Scan B",
+    "field": "Feld",
+    "noDifferences": "Keine Unterschiede gefunden",
+    "back": "Zurück",
+    "showUnchanged": "Unveränderte anzeigen",
+    "added": "hinzugefügt",
+    "removed": "entfernt",
+    "changed": "geändert",
+    "unchanged": "unverändert",
+    "failedToLoad": "Laden eines oder beider Scans fehlgeschlagen",
+    "scansNotFound": "Scans nicht gefunden"
+  },
+  "common": {
     "copy": "Kopieren",
     "copied": "Kopiert!",
     "copyFailed": "Kopieren fehlgeschlagen",

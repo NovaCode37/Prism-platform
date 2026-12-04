@@ -1,10 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Loader2, CheckCircle, XCircle, Github, Star, Terminal, Sun, Moon, Menu, Languages, Book, Eye, Puzzle, AlertCircle, Keyboard } from 'lucide-react';
 import { useTheme } from '@/lib/useTheme';
 import { useTranslations, SUPPORTED_LOCALES } from '@/lib/i18n';
 import { Logo } from './Logo';
 import type { ScanStatus, UsageData } from '@/lib/types';
+import { PRISM_VERSION } from '@/lib/version';
 
 interface Props {
   status: ScanStatus;
@@ -15,21 +16,23 @@ interface Props {
   onShortcuts: () => void;
 }
 
+function subscribeToClock(onTick: () => void) {
+  const iv = setInterval(onTick, 1000);
+  return () => clearInterval(iv);
+}
+
+const readClock = () => Math.floor(Date.now() / 1000);
+// The static export has no clock to read, so the first paint renders empty and hydration matches.
+const readServerClock = () => null;
+
 function useDateTime() {
-  const [dt, setDt] = useState({ date: '', time: '' });
-  useEffect(() => {
-    const fmt = () => {
-      const now = new Date();
-      return {
-        date: now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-        time: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      };
-    };
-    setDt(fmt());
-    const iv = setInterval(() => setDt(fmt()), 1000);
-    return () => clearInterval(iv);
-  }, []);
-  return dt;
+  const seconds = useSyncExternalStore(subscribeToClock, readClock, readServerClock);
+  if (seconds === null) return { date: '', time: '' };
+  const now = new Date(seconds * 1000);
+  return {
+    date: now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+    time: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  };
 }
 
 export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onShortcuts }: Props) {
@@ -52,7 +55,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           className="text-[9px] font-bold tracking-widest px-1.5 py-0.5 rounded-full text-white"
           style={{ background: 'linear-gradient(135deg,#4f8ef7,#7c5cfc)' }}
         >
-          v2.10.0
+          v{PRISM_VERSION}
         </span>
       </button>
 
@@ -103,7 +106,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           aria-label={t('topbar.watchlists')}
         >
           <Eye size={15} />
-          <span className="hidden sm:inline">Watch</span>
+          <span className="hidden sm:inline">{t('topbar.watch')}</span>
         </button>
         <button
           onClick={() => {
@@ -143,7 +146,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           aria-label={t('topbar.getFirefoxExtension')}
         >
           <Puzzle size={15} />
-          <span className="hidden sm:inline">Extension</span>
+          <span className="hidden sm:inline">{t('topbar.extension')}</span>
         </a>
         <a
           href="https://github.com/NovaCode37/Prism-platform#api"
@@ -164,7 +167,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           aria-label={t('topbar.reportIssue')}
         >
           <AlertCircle size={15} />
-          <span className="hidden sm:inline">Report</span>
+          <span className="hidden sm:inline">{t('topbar.report')}</span>
         </a>
         <a
           href="https://github.com/NovaCode37/Prism-platform"
@@ -175,7 +178,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           aria-label={t('topbar.starOnGithub')}
         >
           <Star size={15} />
-          <span className="hidden sm:inline">Star</span>
+          <span className="hidden sm:inline">{t('topbar.star')}</span>
         </a>
         <a
           href="https://github.com/NovaCode37/Prism-platform"

@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Menüyü aç/kapat",
     "toggleLanguage": "Dili değiştir",
-    "githubRepository": "GitHub deposu"
+    "githubRepository": "GitHub deposu",
+    "watch": "İzle",
+    "extension": "Uzantı",
+    "report": "Bildir",
+    "star": "Yıldız"
   },
   "sidebar": {
     "target": "Hedef",
@@ -141,6 +145,7 @@
       "totalSent": "Toplam Gönderilen",
       "transactions": "İşlemler",
       "openExplorer": "Gezgini Aç",
+      "priceUnavailable": "Fiyat kullanılamıyor",
       "notFound": "Bulunamadı"
     },
     "qr": {
@@ -198,6 +203,7 @@
       "dmarc": "DMARC",
       "origin": "Kaynak",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "Şehir",
       "country": "Ülke",
       "org": "Kuruluş",
@@ -218,6 +224,18 @@
       "decode": "Çöz",
       "output": "Çıktı",
       "invalid": "Seçilen mod için geçersiz girdi."
+    },
+    "subnet": {
+      "calculate": "Hesapla",
+      "networkAddress": "Ağ Adresi",
+      "subnetMask": "Alt Ağ Maskesi",
+      "wildcardMask": "Wildcard Maskesi",
+      "broadcastAddress": "Yayın Adresi",
+      "firstUsableIp": "İlk Kullanılabilir IP",
+      "lastUsableIp": "Son Kullanılabilir IP",
+      "usableHosts": "Kullanılabilir Host Sayısı",
+      "totalAddresses": "Toplam Adres",
+      "ipType": "IP Türü"
     },
     "jwt": {
       "title": "JWT Çözücü",
@@ -247,6 +265,11 @@
     "mdReport": "Markdown İndir",
     "copyCurl": "cURL olarak kopyala",
     "scanAnother": "Başka tara",
+    "github": {
+      "repositoriesScanned": "Taranan depolar",
+      "notChecked": "kontrol edilmedi",
+      "commitEmailsNotChecked": "Commit e-postaları kontrol edilmedi"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -279,7 +302,7 @@
       "infrastructure": { "label": "Altyapı", "tooltip": "Açığa çıkan hizmetler, açık portlar, zayıf DNS/WHOIS hijyeni, tehdit istihbaratı eşleşmeleri." },
       "web_security": { "label": "Web Güvenliği", "tooltip": "TLS, güvenlik başlıkları, sertifika şeffaflığı, arşivlenmiş hassas yollar." }
     },
-    "common": { "yes": "Evet", "no": "Hayır", "unknown": "Bilinmiyor", "points": "puan" },
+    "common": { "yes": "Evet", "no": "Hayır", "unknown": "Bilinmiyor", "points": "puan", "moduleRetry": "Tekrar denemek için yenile düğmesini kullanın.", "skippedKeyHint": "bu modülü etkinleştirmek için {key} değerini .env dosyasına ekleyin.", "skippedHint": "bu modülü etkinleştirmek için anahtarı .env dosyasına ekleyin.", "noSecurityFindings": "Güvenlik bulgusu yok", "noDnsRecords": "DNS kaydı bulunamadı", "noThreats": "Tehdit algılanmadı" },
     "findings": { "title": "Güvenlik Bulguları", "none": "Güvenlik bulgusu yok" },
     "whois": { "title": "WHOIS Kaydı", "registrar": "Kayıt Kuruluşu", "organization": "Kuruluş", "country": "Ülke", "created": "Oluşturulma", "expires": "Sona erme", "emails": "E-postalar", "nameServers": "Ad Sunucuları" },
     "dns": { "title": "DNS Kayıtları" },
@@ -293,7 +316,7 @@
     "wayback": { "title": "Wayback Machine", "summaryFmt": "{n} anlık görüntü · İlk: {first} · Son: {last}", "recent": "Son Anlık Görüntüler", "sensitive": "Arşivdeki Hassas URL'ler" },
     "emailrep": { "title": "E-posta İtibarı", "reputation": "İtibar", "suspicious": "Şüpheli", "validMx": "Geçerli MX", "deliverable": "Teslim edilebilir", "spf": "SPF", "dmarc": "DMARC", "domainRep": "Alan Adı İtibarı", "mxRecords": "MX Kayıtları", "disposableWarn": "⚠ Tek kullanımlık e-posta algılandı", "spoofableWarn": "⚠ Alan adı sahtelenebilir (SPF/DMARC eksik)", "freeProvider": "Ücretsiz e-posta sağlayıcısı" },
     "smtp": { "title": "SMTP Doğrulama", "exists": "Mevcut", "connect": "SMTP Bağlantısı", "catchAllWarn": "⚠ Catch-all sunucu (her adresi kabul eder)", "details": "Ayrıntılar" },
-    "breaches": { "title": "İhlal Kontrolü", "found": "İhlaller Bulundu", "breachedServices": "İhlal Edilen Hizmetler", "total": "Toplam İhlal" },
+    "breaches": { "title": "İhlal Kontrolü", "found": "İhlaller Bulundu", "breachedServices": "İhlal Edilen Hizmetler", "total": "Toplam İhlal", "none": "İhlal bulunamadı" },
     "dorks": { "title": "Google Dorks" },
     "phone": { "title": "Telefon İstihbaratı", "valid": "Geçerli", "country": "Ülke", "countryCode": "Ülke Kodu", "region": "Bölge", "carrier": "Operatör", "lineType": "Hat Türü", "timezones": "Saat Dilimleri", "ownerName": "Sahip Adı", "address": "Adres" },
     "telegram": { "title": "Telegram Profili", "found": "Bulundu", "username": "Kullanıcı Adı", "name": "Ad", "bio": "Biyografi", "type": "Tür", "followers": "Takipçiler" },
@@ -307,7 +330,8 @@
     "emailsCopied": "E-postalar kopyalandı!",
     "filterPlatforms": "Platformları filtrele...",
     "searchGoogle": "Google'da ara",
-    "sendMessage": "Mesaj gönder"
+    "sendMessage": "Mesaj gönder",
+    "fields": {"copyIp": "IP kopyala", "copyTarget": "Hedefi kopyala", "copyEmail": "E-postayı kopyala", "copyDomain": "Alan adını kopyala", "copyDnsRecord": "DNS kaydını kopyala", "copySubdomain": "Alt alan adını kopyala", "copyUsernameUrl": "URL kopyala", "copyShodanPort": "Port kopyala", "copyPort": "Port kopyala", "copyOnionUrl": ".onion adresini kopyala", "copySummary": "Özeti kopyala", "company": "Şirket", "location": "Konum", "blog": "Blog", "twitter": "Twitter", "publicRepos": "Herkese Açık Depolar", "totalStars": "Toplam Yıldız", "joined": "Katıldı", "displayName": "Görünen Ad", "totalCompromised": "Toplam İhlal", "employees": "Çalışanlar", "users": "Kullanıcılar", "thirdParties": "Üçüncü Taraflar", "passwordsAnalysed": "Analiz Edilen Şifreler", "tooWeak": "Çok Zayıf", "weak": "Zayıf", "strong": "Güçlü", "recordsFound": "Bulunan Kayıtlar", "corporateServices": "Kurumsal Hizmetler", "userServices": "Kullanıcı Hizmetleri", "period": "Dönem", "totalEvents": "Toplam Olay", "infostealerEvents": "Infostealer Olayları", "dataBreachEvents": "Veri İhlali Olayları", "employeeEvents": "Çalışan Olayları", "clientEvents": "Müşteri Olayları", "firstSeen": "İlk Görülme", "lastSeen": "Son Görülme"}
   },
   "watchlist": {
     "title": "İzleme Listeleri",
@@ -339,6 +363,21 @@
     "resume": "İzleme listesini sürdür",
     "paused": "Duraklatıldı",
     "failedToToggle": "İzleme listesi güncellenemedi"
+  },
+  "compare": {
+    "title": "Tarama Karşılaştırması",
+    "scanA": "Tarama A",
+    "scanB": "Tarama B",
+    "field": "Alan",
+    "noDifferences": "Fark bulunamadı",
+    "back": "Geri",
+    "showUnchanged": "Değişmeyenleri göster",
+    "added": "eklendi",
+    "removed": "kaldırıldı",
+    "changed": "değiştirildi",
+    "unchanged": "değişmedi",
+    "failedToLoad": "Taramalardan biri veya her ikisi yüklenemedi",
+    "scansNotFound": "Taramalar bulunamadı"
   },
   "common": {
     "copy": "Kopyala",

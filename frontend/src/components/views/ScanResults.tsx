@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import { ExternalLink, Printer, Download, Shield, AlertTriangle, Globe, Server, Lock, User, Clock, Zap, Phone, MessageCircle, Map, GitBranch, Code, Brain, ChevronDown, ChevronUp, SendHorizontal, Mail, Copy, Eye, ShieldAlert, ArrowUp, FileSpreadsheet, FileText, Search, RefreshCw, Loader2, Github, UserCircle, TrendingUp } from 'lucide-react';
-import type { ScanResults, ScanMeta, OpsecFinding, ModuleStatus, ModuleStatusFields, ScanType } from '@/lib/types';
+import type { ScanResults, ScanMeta, OpsecFinding, OpsecScore, ModuleStatus, ModuleStatusFields, ScanType } from '@/lib/types';
 import { fetchReportBlob, fetchGraphExport, generateAiSummary, sendAiChat, getMapData, getGraphData, startScan, getScan } from '@/lib/api';
 import { useTranslations } from '@/lib/i18n';
 
@@ -68,6 +68,7 @@ function loadLeaflet(): Promise<any> {
 }
 
 function MapView({ scanId, onCopy }: { scanId: string; onCopy: (value: string) => void }) {
+  const { t } = useTranslations();
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState('');
   const mapHostRef = useRef<HTMLDivElement>(null);
@@ -153,7 +154,7 @@ function MapView({ scanId, onCopy }: { scanId: string; onCopy: (value: string) =
   }, []);
 
   if (error) return <div className="text-red text-sm">{error}</div>;
-  if (!data) return <div className="text-text-3 text-sm animate-pulse">Loading map...</div>;
+  if (!data) return <div className="text-text-3 text-sm animate-pulse">{t('results.map.loading')}</div>;
   if (!data.markers?.length) {
     if (data.info && (data.info.country || data.info.carrier || data.info.region)) {
       return (
@@ -167,7 +168,7 @@ function MapView({ scanId, onCopy }: { scanId: string; onCopy: (value: string) =
         </div>
       );
     }
-    return <div className="text-text-3 text-sm">No geolocation data available</div>;
+    return <div className="text-text-3 text-sm">{t('results.map.noData')}</div>;
   }
 
   const m = data.markers[0];
@@ -181,7 +182,7 @@ function MapView({ scanId, onCopy }: { scanId: string; onCopy: (value: string) =
             <span className="dt-label">IP</span>
             <div className="flex items-center gap-1.5">
               <span className="dt-value font-mono">{m.ip}</span>
-              <CopyIconButton onClick={() => onCopy(m.ip ?? '')} label="Copy IP" />
+              <CopyIconButton onClick={() => onCopy(m.ip ?? '')} label={t('results.fields.copyIp')} />
             </div>
           </div>
         )}
@@ -274,7 +275,7 @@ function GraphView({ scanId }: { scanId: string }) {
 
   return (
     <div>
-      {status === 'loading' && <div className="text-text-3 text-sm animate-pulse py-4">Loading graph...</div>}
+      {status === 'loading' && <div className="text-text-3 text-sm animate-pulse py-4">{t('results.graph.loading')}</div>}
       {status === 'empty' && (
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <GitBranch size={28} className="text-text-3 opacity-40 mb-2" />
@@ -288,8 +289,8 @@ function GraphView({ scanId }: { scanId: string }) {
   );
 }
 
-const RISK_COLOR: Record<string, string> = {
-  CRITICAL: '#f85149', HIGH: '#f85149', MEDIUM: '#d29922', LOW: '#3fb950', MINIMAL: '#3fb950'
+const RISK_COLOR: Record<OpsecScore['risk_level'], string> = {
+  CRITICAL: '#f85149', HIGH: '#f85149', MEDIUM: '#d29922', LOW: '#3fb950', MINIMAL: '#3fb950', NOT_ASSESSED: '#636e72'
 };
 
 function DtRow({ label, value }: { label: string; value?: string | number | null }) {
@@ -356,14 +357,21 @@ function ModuleStatusBadge({ status, label }: { status: ModuleStatus; label?: st
   );
 }
 
-function ModuleNotice({ status, reason }: { status: 'skipped' | 'rate_limited'; reason?: string }) {
+function ModuleNotice({ status, reason }: { status: Exclude<ModuleStatus, 'ok'>; reason?: string }) {
+  const { t } = useTranslations();
   const b = STATUS_BADGE[status];
+  // Skip reasons name the variable they need ("No API key configured (CENSYS_PAT)"); the hint names it too.
+  // A reason that names no variable is about something else (a missing package, say) and already says
+  // what to do, so the generic hint is only for a skip that came without a reason.
+  const envKey = reason?.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/)?.[0];
+  const hint = envKey
+    ? t('results.common.skippedKeyHint').replace('{key}', envKey)
+    : reason ? null : t('results.common.skippedHint');
   return (
-    <div className="text-[12px]" style={{ color: status === 'rate_limited' ? b.color : undefined }}>
+    <div className="text-[12px]" style={{ color: status === 'skipped' ? undefined : b.color }}>
       <span className="text-text-2">{reason || b.hint}</span>
-      {status === 'skipped' && (
-        <span className="text-text-3"> - add the key to <code className="font-mono">.env</code> to enable this module.</span>
-      )}
+      {status === 'skipped' && hint && <span className="text-text-3"> - {hint}</span>}
+      {status === 'error' && <div className="text-text-3 mt-1">{t('results.common.moduleRetry')}</div>}
     </div>
   );
 }
@@ -378,14 +386,12 @@ function KeyModuleCard({ title, mod, children, onRefresh, refreshing = false }: 
   if (!mod) return null;
   const st = modStatus(mod);
   if (st === 'ok') return <Card title={title} onRefresh={onRefresh} refreshing={refreshing}>{children}</Card>;
-  if (st === 'skipped' || st === 'rate_limited') {
-    return (
-      <Card title={title} extra={<ModuleStatusBadge status={st} />} onRefresh={onRefresh} refreshing={refreshing}>
-        <ModuleNotice status={st} reason={mod.status_reason} />
-      </Card>
-    );
-  }
-  return null;
+  return (
+    <Card title={title} extra={<ModuleStatusBadge status={st} />} onRefresh={onRefresh} refreshing={refreshing}>
+      <ModuleNotice status={st} reason={mod.status_reason || mod.error || undefined} />
+      {st === 'rate_limited' && <div className="mt-3">{children}</div>}
+    </Card>
+  );
 }
 
 function CopyIconButton({ onClick, label }: { onClick: () => void; label: string }) {
@@ -708,7 +714,7 @@ export function ScanResults({ scan, onHome }: Props) {
       if (scan.completed_at) lines.push(`**Completed:** ${scan.completed_at.slice(0, 19).replace('T', ' ')}`);
       lines.push('');
       if (opsec) {
-        lines.push(`## OPSEC Score: ${opsec.score}/100 (${opsec.risk_level})`);
+        lines.push(opsec.score === null ? `## OPSEC Score: not assessed (${opsec.reason ?? ''})` : `## OPSEC Score: ${opsec.score}/100 (${opsec.risk_level})`);
         for (const [k, cat] of Object.entries(opsec.categories)) {
           lines.push(`- **${k.replace(/_/g, ' ')}:** ${cat.score}/${cat.max} (${cat.percent}%)`);
         }
@@ -828,7 +834,7 @@ export function ScanResults({ scan, onHome }: Props) {
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
     { name: 'VirusTotal', mod: r.virustotal, key: 'VIRUSTOTAL_API_KEY' },
     { name: 'AbuseIPDB', mod: r.abuseipdb, key: 'ABUSEIPDB_API_KEY' },
-    { name: 'Censys', mod: r.censys, key: 'CENSYS_API_ID / CENSYS_API_SECRET' },
+    { name: 'Censys', mod: r.censys, key: 'CENSYS_PAT' },
   ].filter(({ mod }) => mod && modStatus(mod) === 'skipped');
 
   const showLimitedIpNotice = scan.scan_type === 'ip' && skippedIpProviders.length > 0;
@@ -839,9 +845,9 @@ export function ScanResults({ scan, onHome }: Props) {
     if (t.id === 'dns') return r.dns?.records && Object.keys(r.dns.records).length > 0;
     if (t.id === 'subdomains') return r.cert_transparency?.subdomains?.length;
     if (t.id === 'accounts') return accounts.some(b => b.status === 'found');
-    if (t.id === 'github') return r.github && modStatus(r.github) === 'ok';
-    if (t.id === 'threats') return [r.virustotal, r.abuseipdb, r.shodan].some(m => m && modStatus(m) !== 'error');
-    if (t.id === 'censys') return r.censys && modStatus(r.censys) === 'ok';
+    if (t.id === 'github') return r.github && modStatus(r.github) !== 'skipped';
+    if (t.id === 'threats') return [r.virustotal, r.abuseipdb, r.shodan].some(Boolean);
+    if (t.id === 'censys') return r.censys && modStatus(r.censys) !== 'skipped';
     if (t.id === 'darkweb') return r.onion && !r.onion.error && (r.onion.total_found ?? 0) > 0;
     if (t.id === 'wayback') return r.wayback;
     if (t.id === 'email') return r.emailrep || r.smtp || r.breaches || r.gravatar;
@@ -878,7 +884,7 @@ export function ScanResults({ scan, onHome }: Props) {
         <div>
           <div className="flex items-center gap-1.5">
             <div className="font-bold text-text-1 text-[15px] break-all">{scan.target}</div>
-            <CopyIconButton onClick={() => copyValue(scan.target)} label="Copy target" />
+            <CopyIconButton onClick={() => copyValue(scan.target)} label={i18n('results.fields.copyTarget')} />
           </div>
           <div className="flex items-center gap-2 mt-0.5 flex-wrap">
             <span className="badge badge-info">{scan.scan_type?.toUpperCase()}</span>
@@ -952,12 +958,12 @@ export function ScanResults({ scan, onHome }: Props) {
         <div className="px-4 sm:px-5 py-2.5 bg-surface-2 border-b border-border-1 flex items-center gap-4 sm:gap-6 overflow-x-auto scrollbar-hide">
           <div className="flex items-center gap-3">
             <div className="text-3xl font-black" style={{ color: RISK_COLOR[opsec.risk_level] }}>
-              {opsec.score}
+              {opsec.score ?? 'N/A'}
             </div>
-            <div>
+            <div title={opsec.reason}>
               <div className="text-[10px] text-text-3">OPSEC Score</div>
               <div className="text-[11px] font-bold" style={{ color: RISK_COLOR[opsec.risk_level] }}>
-                {opsec.risk_level} RISK
+                {opsec.risk_level === 'NOT_ASSESSED' ? 'NOT ASSESSED' : `${opsec.risk_level} RISK`}
               </div>
             </div>
           </div>
@@ -1020,7 +1026,7 @@ export function ScanResults({ scan, onHome }: Props) {
                 {opsec.all_findings.map((f, i) => <FindingRow key={i} f={f} />)}
               </Card>
             ) : (
-              <div className="card p-6 text-center text-text-3 text-sm">No security findings</div>
+              <div className="card p-6 text-center text-text-3 text-sm">{i18n('results.common.noSecurityFindings')}</div>
             )}
           </div>
         )}
@@ -1028,18 +1034,18 @@ export function ScanResults({ scan, onHome }: Props) {
         {tab === 'whois' && r.whois && (
           <Card title={i18n('results.whois.title')} onRefresh={() => refreshModule('whois')} refreshing={isRefreshing('whois')}>
             <div className="space-y-1.5">
-              <DtRow label="Registrar" value={r.whois.registrar} />
-              <DtRow label="Organization" value={r.whois.org} />
-              <DtRow label="Country" value={r.whois.country} />
-              <DtRow label="Created" value={r.whois.creation_date?.slice(0, 10)} />
-              <DtRow label="Expires" value={r.whois.expiration_date?.slice(0, 10)} />
+              <DtRow label={i18n('results.whois.registrar')} value={r.whois.registrar} />
+              <DtRow label={i18n('results.whois.organization')} value={r.whois.org} />
+              <DtRow label={i18n('results.whois.country')} value={r.whois.country} />
+              <DtRow label={i18n('results.whois.created')} value={r.whois.creation_date?.slice(0, 10)} />
+              <DtRow label={i18n('results.whois.expires')} value={r.whois.expiration_date?.slice(0, 10)} />
               {r.whois.emails?.length && (
                 <div className="dt-row"><span className="dt-label">Emails</span>
                   <div className="flex flex-wrap gap-1">
                     {r.whois.emails.map(e => (
                       <span key={e} className="inline-flex items-center gap-1">
                         <span className="tag tag-red">{e}</span>
-                        <CopyIconButton onClick={() => copyValue(e)} label="Copy email" />
+                        <CopyIconButton onClick={() => copyValue(e)} label={i18n('results.fields.copyEmail')} />
                       </span>
                     ))}
                   </div>
@@ -1051,7 +1057,7 @@ export function ScanResults({ scan, onHome }: Props) {
                     {r.whois.name_servers.slice(0, 4).map(ns => (
                       <span key={ns} className="inline-flex items-center gap-1">
                         <span className="tag">{ns}</span>
-                        <CopyIconButton onClick={() => copyValue(ns)} label="Copy domain" />
+                        <CopyIconButton onClick={() => copyValue(ns)} label={i18n('results.fields.copyDomain')} />
                       </span>
                     ))}
                   </div>
@@ -1107,7 +1113,7 @@ export function ScanResults({ scan, onHome }: Props) {
             {Object.entries(r.dns.records).filter(([, v]) => Array.isArray(v) && v.length > 0).length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
                 <Server size={24} className="text-text-3 opacity-40 mb-2" />
-                <div className="text-text-3 text-sm">No DNS records found</div>
+                <div className="text-text-3 text-sm">{i18n('results.common.noDnsRecords')}</div>
               </div>
             ) : (
               Object.entries(r.dns.records).filter(([, v]) => Array.isArray(v) && v.length > 0).map(([type, records]) => (
@@ -1118,7 +1124,7 @@ export function ScanResults({ scan, onHome }: Props) {
                     return (
                       <div key={i} className="flex items-center gap-1.5 py-0.5">
                         <div className="font-mono text-[11px] text-text-2 break-all flex-1">{text}</div>
-                        <CopyIconButton onClick={() => copyValue(text)} label="Copy DNS record" />
+                        <CopyIconButton onClick={() => copyValue(text)} label={i18n('results.fields.copyDnsRecord')} />
                       </div>
                     );
                   })}
@@ -1135,7 +1141,7 @@ export function ScanResults({ scan, onHome }: Props) {
               {r.cert_transparency.subdomains?.map(s => (
                 <span key={s} className="inline-flex items-center gap-1">
                   <span className="tag">{s}</span>
-                  <CopyIconButton onClick={() => copyValue(s)} label="Copy subdomain" />
+                  <CopyIconButton onClick={() => copyValue(s)} label={i18n('results.fields.copySubdomain')} />
                 </span>
               ))}
             </div>
@@ -1170,7 +1176,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   <td className="py-2">
                     <div className="flex items-center gap-1.5">
                       <a href={b.url} target="_blank" rel="noreferrer" className="text-blue hover:underline truncate block max-w-xs">{b.url}</a>
-                      <CopyIconButton onClick={() => copyValue(b.url)} label="Copy username URL" />
+                      <CopyIconButton onClick={() => copyValue(b.url)} label={i18n('results.fields.copyUsernameUrl')} />
                     </div>
                   </td>
                   <td className="py-2 text-right font-mono text-text-3">{b.response_time?.toFixed(2)}s</td>
@@ -1197,17 +1203,21 @@ export function ScanResults({ scan, onHome }: Props) {
                   <a href={r.github.profile.html_url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{r.github.profile.html_url}</a>
                 </div>
               )}
-              <DtRow label="Name" value={r.github?.profile?.name} />
-              <DtRow label="Type" value={r.github?.profile?.type} />
-              <DtRow label="Bio" value={r.github?.profile?.bio} />
-              <DtRow label="Company" value={r.github?.profile?.company} />
-              <DtRow label="Location" value={r.github?.profile?.location} />
-              <DtRow label="Blog" value={r.github?.profile?.blog} />
-              <DtRow label="Twitter" value={r.github?.profile?.twitter} />
-              <DtRow label="Followers" value={r.github?.profile?.followers} />
-              <DtRow label="Public Repos" value={r.github?.profile?.public_repos} />
-              <DtRow label="Total Stars" value={r.github?.total_stars} />
-              <DtRow label="Joined" value={r.github?.profile?.created_at} />
+              <DtRow label={i18n('results.telegram.name')} value={r.github?.profile?.name} />
+              <DtRow label={i18n('results.telegram.type')} value={r.github?.profile?.type} />
+              <DtRow label={i18n('results.telegram.bio')} value={r.github?.profile?.bio} />
+              <DtRow label={i18n('results.fields.company')} value={r.github?.profile?.company} />
+              <DtRow label={i18n('results.fields.location')} value={r.github?.profile?.location} />
+              <DtRow label={i18n('results.fields.blog')} value={r.github?.profile?.blog} />
+              <DtRow label={i18n('results.fields.twitter')} value={r.github?.profile?.twitter} />
+              <DtRow label={i18n('results.telegram.followers')} value={r.github?.profile?.followers} />
+              <DtRow label={i18n('results.fields.publicRepos')} value={r.github?.profile?.public_repos} />
+              <DtRow
+                label={i18n('results.github.repositoriesScanned')}
+                value={r.github?.repo_count === null ? i18n('results.github.notChecked') : r.github?.repo_count}
+              />
+              <DtRow label={i18n('results.fields.totalStars')} value={r.github?.total_stars} />
+              <DtRow label={i18n('results.fields.joined')} value={r.github?.profile?.created_at} />
             </div>
             {(r.github?.top_languages?.length ?? 0) > 0 && (
               <div className="mt-3">
@@ -1219,17 +1229,25 @@ export function ScanResults({ scan, onHome }: Props) {
                 </div>
               </div>
             )}
-            {(r.github?.emails?.length ?? 0) > 0 && (
+            {((r.github?.emails?.length ?? 0) > 0 || r.github?.commit_emails_checked === false) && (
               <div className="mt-3">
                 <div className="text-[10px] text-text-3 uppercase tracking-wider mb-2">Emails Found</div>
-                <div className="flex flex-wrap gap-1">
-                  {r.github?.emails?.map(e => (
-                    <span key={e} className="inline-flex items-center gap-1">
-                      <span className="tag tag-red">{e}</span>
-                      <CopyIconButton onClick={() => copyValue(e)} label="Copy email" />
-                    </span>
-                  ))}
-                </div>
+                {(r.github?.emails?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {r.github?.emails?.map(e => (
+                      <span key={e} className="inline-flex items-center gap-1">
+                        <span className="tag tag-red">{e}</span>
+                        <CopyIconButton onClick={() => copyValue(e)} label={i18n('results.fields.copyEmail')} />
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {r.github?.commit_emails_checked === false && (
+                  <div className="text-[11px] text-text-3 mt-2">
+                    {i18n('results.github.commitEmailsNotChecked')}
+                    {r.github.status_reason ? `: ${r.github.status_reason}` : ''}
+                  </div>
+                )}
               </div>
             )}
           </KeyModuleCard>
@@ -1239,7 +1257,7 @@ export function ScanResults({ scan, onHome }: Props) {
           <div>
             <KeyModuleCard title={i18n('results.virustotal.title')} mod={r.virustotal} onRefresh={() => refreshModule('virustotal')} refreshing={isRefreshing('virustotal')}>
               {!r.virustotal?.malicious && !r.virustotal?.suspicious && !r.virustotal?.harmless && !r.virustotal?.undetected ? (
-                <div className="text-text-3 text-sm py-2">No threats detected</div>
+                <div className="text-text-3 text-sm py-2">{i18n('results.common.noThreats')}</div>
               ) : (
                 <>
                   <div className="grid grid-cols-2 sm:flex sm:gap-6 mb-4 gap-3">
@@ -1251,15 +1269,15 @@ export function ScanResults({ scan, onHome }: Props) {
                     ))}
                   </div>
                   <div className="space-y-1.5">
-                    <DtRow label="Country" value={r.virustotal?.country} />
-                    <DtRow label="ASN" value={r.virustotal?.as_owner} />
+                    <DtRow label={i18n('results.virustotal.country')} value={r.virustotal?.country} />
+                    <DtRow label={i18n('results.virustotal.asn')} value={r.virustotal?.as_owner} />
                   </div>
                 </>
               )}
             </KeyModuleCard>
             <KeyModuleCard title={i18n('results.abuseipdb.title')} mod={r.abuseipdb} onRefresh={() => refreshModule('abuseipdb')} refreshing={isRefreshing('abuseipdb')}>
               {!r.abuseipdb?.abuse_score && !r.abuseipdb?.total_reports && !r.abuseipdb?.isp && !r.abuseipdb?.usage_type ? (
-                <div className="text-text-3 text-sm py-2">No threats detected</div>
+                <div className="text-text-3 text-sm py-2">{i18n('results.common.noThreats')}</div>
               ) : (
                 <div className="space-y-1.5">
                   <div className="dt-row"><span className="dt-label">Abuse Score</span>
@@ -1267,9 +1285,9 @@ export function ScanResults({ scan, onHome }: Props) {
                       {r.abuseipdb?.abuse_score}/100
                     </span>
                   </div>
-                  <DtRow label="Total Reports" value={r.abuseipdb?.total_reports} />
-                  <DtRow label="ISP" value={r.abuseipdb?.isp} />
-                  <DtRow label="Usage Type" value={r.abuseipdb?.usage_type} />
+                  <DtRow label={i18n('results.abuseipdb.totalReports')} value={r.abuseipdb?.total_reports} />
+                  <DtRow label={i18n('results.abuseipdb.isp')} value={r.abuseipdb?.isp} />
+                  <DtRow label={i18n('results.abuseipdb.usageType')} value={r.abuseipdb?.usage_type} />
                   {r.abuseipdb?.is_tor && <div className="text-red text-[12px] font-semibold mt-1">⚠ TOR Exit Node</div>}
                 </div>
               )}
@@ -1286,7 +1304,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   {r.shodan.open_ports.map(p => (
                     <span key={p} className="inline-flex items-center gap-1 mr-1">
                       <span className={`tag ${[21,22,23,3389,5900,445,3306,5432,27017,6379].includes(p) ? 'tag-red' : ''}`}>{p}</span>
-                      <CopyIconButton onClick={() => copyValue(p)} label="Copy Shodan port" />
+                      <CopyIconButton onClick={() => copyValue(p)} label={i18n('results.fields.copyShodanPort')} />
                     </span>
                   ))}
                 </div>
@@ -1298,7 +1316,7 @@ export function ScanResults({ scan, onHome }: Props) {
                 </div>
               ) : null}
               {!r.shodan?.open_ports?.length && !r.shodan?.vulns?.length && (
-                <div className="text-text-3 text-sm py-2">No threats detected</div>
+                <div className="text-text-3 text-sm py-2">{i18n('results.common.noThreats')}</div>
               )}
             </KeyModuleCard>
           </div>
@@ -1316,7 +1334,7 @@ export function ScanResults({ scan, onHome }: Props) {
                     {r.censys.open_ports.map(p => (
                       <span key={p} className="inline-flex items-center gap-1">
                         <span className="tag">{p}</span>
-                        <CopyIconButton onClick={() => copyValue(p)} label="Copy port" />
+                        <CopyIconButton onClick={() => copyValue(p)} label={i18n('results.fields.copyPort')} />
                       </span>
                     ))}
                   </div>
@@ -1328,7 +1346,7 @@ export function ScanResults({ scan, onHome }: Props) {
                     {r.censys.subdomains.map(s => (
                       <span key={s} className="inline-flex items-center gap-1">
                         <span className="tag tag-blue">{s}</span>
-                        <CopyIconButton onClick={() => copyValue(s)} label="Copy subdomain" />
+                        <CopyIconButton onClick={() => copyValue(s)} label={i18n('results.fields.copySubdomain')} />
                       </span>
                     ))}
                   </div>
@@ -1358,7 +1376,7 @@ export function ScanResults({ scan, onHome }: Props) {
         {tab === 'darkweb' && r.onion && (
           <Card title={`Dark Web Mirrors - ${r.onion.total_found} found`} onRefresh={() => refreshModule('onion')} refreshing={isRefreshing('onion')}>
             <div className="text-[11px] text-text-3 mb-3">
-              Sources: Ahmia ({r.onion.sources?.ahmia ?? 0}) · DarkSearch ({r.onion.sources?.darksearch ?? 0})
+              Sources: Ahmia ({r.onion.sources?.ahmia ?? 0})
             </div>
             <div className="space-y-2">
               {r.onion.results?.map((item, i) => (
@@ -1366,7 +1384,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] tag tag-red uppercase">{item.source}</span>
                     <span className="font-mono text-[11px] text-text-1 break-all flex-1">{item.url}</span>
-                    <CopyIconButton onClick={() => copyValue(item.url)} label="Copy onion URL" />
+                    <CopyIconButton onClick={() => copyValue(item.url)} label={i18n('results.fields.copyOnionUrl')} />
                   </div>
                   {item.title && <div className="text-[12px] text-text-2 mt-1.5">{item.title}</div>}
                   {item.description && <div className="text-[11px] text-text-3 mt-0.5">{item.description}</div>}
@@ -1449,10 +1467,10 @@ export function ScanResults({ scan, onHome }: Props) {
                   <div className="dt-row"><span className="dt-label">DMARC</span>
                     <span className={r.emailrep.dmarc ? 'text-green' : 'text-red'}>{r.emailrep.dmarc ? 'Yes' : 'No'}</span>
                   </div>
-                  <DtRow label="Domain Reputation" value={r.emailrep.domain_reputation?.toUpperCase()} />
-                  {r.emailrep.disposable && <div className="text-red text-[12px] font-semibold mt-1">⚠ Disposable email detected</div>}
-                  {r.emailrep.spoofable && <div className="text-yellow text-[12px] font-semibold mt-1">⚠ Domain is spoofable (missing SPF/DMARC)</div>}
-                  {r.emailrep.free_provider && <div className="text-text-3 text-[12px] mt-1">Free email provider</div>}
+                  <DtRow label={i18n('results.emailrep.domainRep')} value={r.emailrep.domain_reputation?.toUpperCase()} />
+                  {r.emailrep.disposable && <div className="text-red text-[12px] font-semibold mt-1">{i18n('results.emailrep.disposableWarn')}</div>}
+                  {r.emailrep.spoofable && <div className="text-yellow text-[12px] font-semibold mt-1">{i18n('results.emailrep.spoofableWarn')}</div>}
+                  {r.emailrep.free_provider && <div className="text-text-3 text-[12px] mt-1">{i18n('results.emailrep.freeProvider')}</div>}
                   {(r.emailrep.mx_records?.length ?? 0) > 0 && (
                     <div className="dt-row"><span className="dt-label">MX Records</span>
                       <div>{r.emailrep.mx_records?.map((mx: string) => <span key={mx} className="tag">{mx}</span>)}</div>
@@ -1477,7 +1495,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   <div className="dt-row"><span className="dt-label">SMTP Connect</span>
                     <span className={r.smtp.smtp_connect ? 'text-green' : 'text-red'}>{r.smtp.smtp_connect ? 'Yes' : 'No'}</span>
                   </div>
-                  {r.smtp.catch_all && <div className="text-yellow text-[12px] font-semibold mt-1">⚠ Catch-all server (accepts any address)</div>}
+                  {r.smtp.catch_all && <div className="text-yellow text-[12px] font-semibold mt-1">{i18n('results.smtp.catchAllWarn')}</div>}
                   {(r.smtp.details?.length ?? 0) > 0 && (
                     <div className="mt-2">
                       <div className="text-[10px] text-text-3 uppercase tracking-wider mb-1">Details</div>
@@ -1492,7 +1510,7 @@ export function ScanResults({ scan, onHome }: Props) {
             <KeyModuleCard title={i18n('results.breaches.title')} mod={r.breaches} onRefresh={() => refreshModule('leaks', ['breaches'])} refreshing={isRefreshing('leaks')}>
               <div className="space-y-1.5">
                 {(r.breaches?.breaches?.length ?? 0) === 0 && r.breaches?.found === false && (
-                  <div className="text-green text-sm py-1">✓ No breaches found</div>
+                  <div className="text-green text-sm py-1">✓ {i18n('results.breaches.none')}</div>
                 )}
                 {r.breaches?.found !== undefined && (
                   <div className="dt-row"><span className="dt-label">Breaches Found</span>
@@ -1509,7 +1527,7 @@ export function ScanResults({ scan, onHome }: Props) {
                     </div>
                   </div>
                 )}
-                {r.breaches?.total !== undefined && <DtRow label="Total Breaches" value={r.breaches.total} />}
+                {r.breaches?.total !== undefined && <DtRow label={i18n('results.breaches.total')} value={r.breaches.total} />}
               </div>
             </KeyModuleCard>
           </div>
@@ -1524,7 +1542,7 @@ export function ScanResults({ scan, onHome }: Props) {
           >
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <DtRow label="Display Name" value={r.gravatar?.display_name} />
+                <DtRow label={i18n('results.fields.displayName')} value={r.gravatar?.display_name} />
                   {r.gravatar?.avatar_url && (
                     <div className="dt-row">
                       <span className="dt-label">Avatar URL</span>
@@ -1588,10 +1606,10 @@ export function ScanResults({ scan, onHome }: Props) {
               {r.hudsonrock?.target_type === 'domain' ? (
                 <>
                   <div className="space-y-1.5">
-                    <DtRow label="Total compromised" value={r.hudsonrock?.total_compromised} />
-                    <DtRow label="Employees" value={r.hudsonrock?.employees} />
-                    <DtRow label="Users" value={r.hudsonrock?.users} />
-                    <DtRow label="Third parties" value={r.hudsonrock?.third_parties} />
+                    <DtRow label={i18n('results.fields.totalCompromised')} value={r.hudsonrock?.total_compromised} />
+                    <DtRow label={i18n('results.fields.employees')} value={r.hudsonrock?.employees} />
+                    <DtRow label={i18n('results.fields.users')} value={r.hudsonrock?.users} />
+                    <DtRow label={i18n('results.fields.thirdParties')} value={r.hudsonrock?.third_parties} />
                   </div>
 
                   {(r.hudsonrock?.employee_urls?.length ?? 0) > 0 && (
@@ -1632,19 +1650,19 @@ export function ScanResults({ scan, onHome }: Props) {
                         Employee password strength
                       </div>
                       <div className="space-y-1.5">
-                        <DtRow label="Passwords analysed" value={r.hudsonrock.employee_password_stats.total} />
-                        <DtRow label="Too weak %" value={r.hudsonrock.employee_password_stats.too_weak} />
-                        <DtRow label="Weak %" value={r.hudsonrock.employee_password_stats.weak} />
-                        <DtRow label="Strong %" value={r.hudsonrock.employee_password_stats.strong} />
+                        <DtRow label={i18n('results.fields.passwordsAnalysed')} value={r.hudsonrock.employee_password_stats.total} />
+                        <DtRow label={i18n('results.fields.tooWeak')} value={r.hudsonrock.employee_password_stats.too_weak} />
+                        <DtRow label={i18n('results.fields.weak')} value={r.hudsonrock.employee_password_stats.weak} />
+                        <DtRow label={i18n('results.fields.strong')} value={r.hudsonrock.employee_password_stats.strong} />
                       </div>
                     </div>
                   )}
                 </>
               ) : (
                 <div className="space-y-1.5">
-                  <DtRow label="Records found" value={r.hudsonrock?.stealers_found} />
-                  <DtRow label="Corporate services" value={r.hudsonrock?.corporate_services} />
-                  <DtRow label="User services" value={r.hudsonrock?.user_services} />
+                  <DtRow label={i18n('results.fields.recordsFound')} value={r.hudsonrock?.stealers_found} />
+                  <DtRow label={i18n('results.fields.corporateServices')} value={r.hudsonrock?.corporate_services} />
+                  <DtRow label={i18n('results.fields.userServices')} value={r.hudsonrock?.user_services} />
                 </div>
               )}
             </div>
@@ -1664,14 +1682,14 @@ export function ScanResults({ scan, onHome }: Props) {
               </div>
 
               <div className="space-y-1.5">
-                <DtRow label="Period" value={r.lunar?.period?.from ? `${r.lunar.period.from} to ${r.lunar.period.to}` : null} />
-                <DtRow label="Total events" value={r.lunar?.total_events} />
-                <DtRow label="Infostealer events" value={r.lunar?.infostealer_events} />
-                <DtRow label="Data breach events" value={r.lunar?.data_breach_events} />
-                <DtRow label="Employee events" value={r.lunar?.employee_events} />
-                <DtRow label="Client events" value={r.lunar?.client_events} />
-                <DtRow label="First seen" value={r.lunar?.first_seen} />
-                <DtRow label="Last seen" value={r.lunar?.last_seen} />
+                <DtRow label={i18n('results.fields.period')} value={r.lunar?.period?.from ? `${r.lunar.period.from} to ${r.lunar.period.to}` : null} />
+                <DtRow label={i18n('results.fields.totalEvents')} value={r.lunar?.total_events} />
+                <DtRow label={i18n('results.fields.infostealerEvents')} value={r.lunar?.infostealer_events} />
+                <DtRow label={i18n('results.fields.dataBreachEvents')} value={r.lunar?.data_breach_events} />
+                <DtRow label={i18n('results.fields.employeeEvents')} value={r.lunar?.employee_events} />
+                <DtRow label={i18n('results.fields.clientEvents')} value={r.lunar?.client_events} />
+                <DtRow label={i18n('results.fields.firstSeen')} value={r.lunar?.first_seen} />
+                <DtRow label={i18n('results.fields.lastSeen')} value={r.lunar?.last_seen} />
               </div>
 
               {(r.lunar?.malware_families?.length ?? 0) > 0 && (
@@ -1750,11 +1768,11 @@ export function ScanResults({ scan, onHome }: Props) {
               <div className="dt-row"><span className="dt-label">Valid</span>
                 <span className={r.phone.valid ? 'text-green' : 'text-red'}>{r.phone.valid ? 'Yes' : 'No'}</span>
               </div>
-              <DtRow label="Country" value={r.phone.country_name} />
-              <DtRow label="Country Code" value={r.phone.country_code} />
-              <DtRow label="Region" value={r.phone.region} />
-              <DtRow label="Carrier" value={r.phone.carrier} />
-              <DtRow label="Line Type" value={r.phone.line_type} />
+              <DtRow label={i18n('results.phone.country')} value={r.phone.country_name} />
+              <DtRow label={i18n('results.phone.countryCode')} value={r.phone.country_code} />
+              <DtRow label={i18n('results.phone.region')} value={r.phone.region} />
+              <DtRow label={i18n('results.phone.carrier')} value={r.phone.carrier} />
+              <DtRow label={i18n('results.phone.lineType')} value={r.phone.line_type} />
               {r.phone.timezones?.length && (
                 <div className="dt-row"><span className="dt-label">Timezones</span>
                   <div>{r.phone.timezones.map(tz => <span key={tz} className="tag">{tz}</span>)}</div>
@@ -1762,8 +1780,8 @@ export function ScanResults({ scan, onHome }: Props) {
               )}
               {r.phone.reverse && (
                 <>
-                  <DtRow label="Owner Name" value={r.phone.reverse.name} />
-                  <DtRow label="Address" value={r.phone.reverse.address} />
+                  <DtRow label={i18n('results.phone.ownerName')} value={r.phone.reverse.name} />
+                  <DtRow label={i18n('results.phone.address')} value={r.phone.reverse.address} />
                 </>
               )}
             </div>
@@ -1779,11 +1797,11 @@ export function ScanResults({ scan, onHome }: Props) {
                 <div className="dt-row"><span className="dt-label">Found</span>
                   <span className={r.telegram.found ? 'text-green' : 'text-red'}>{r.telegram.found ? 'Yes' : 'No'}</span>
                 </div>
-                <DtRow label="Username" value={r.telegram.username} />
-                <DtRow label="Name" value={r.telegram.name} />
-                <DtRow label="Bio" value={r.telegram.bio} />
-                <DtRow label="Type" value={r.telegram.type} />
-                {r.telegram.followers && <DtRow label="Followers" value={r.telegram.followers} />}
+                <DtRow label={i18n('results.telegram.username')} value={r.telegram.username} />
+                <DtRow label={i18n('results.telegram.name')} value={r.telegram.name} />
+                <DtRow label={i18n('results.telegram.bio')} value={r.telegram.bio} />
+                <DtRow label={i18n('results.telegram.type')} value={r.telegram.type} />
+                {r.telegram.followers && <DtRow label={i18n('results.telegram.followers')} value={r.telegram.followers} />}
               </div>
             )}
           </Card>
@@ -1873,7 +1891,7 @@ export function ScanResults({ scan, onHome }: Props) {
                 <div>
                   {aiModel && <div className="text-[10px] text-text-3 mb-3 font-mono">Model: {aiModel}</div>}
                   <div className="mb-2 flex items-center justify-end">
-                    <CopyIconButton onClick={() => copyValue(aiSummary)} label="Copy summary" />
+                    <CopyIconButton onClick={() => copyValue(aiSummary)} label={i18n('results.fields.copySummary')} />
                   </div>
                   <div className="text-[13px] text-text-1 leading-relaxed whitespace-pre-wrap">{aiSummary}</div>
                   <button onClick={runAi} className="btn-ghost h-8 px-3 text-[11px] mt-4">Regenerate</button>

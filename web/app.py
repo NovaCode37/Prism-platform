@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import re
 import requests as _requests
+import httpx
 import logging
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, Depends, HTTPException, Request
@@ -28,7 +29,8 @@ import config
 from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
-from modules.module_status import classify, reason_for, OK, ERROR
+from modules import get_proxies
+from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
 from modules.report_generator import generate_html_report, generate_pdf_report
 from modules.webhook_formatters import format_slack, format_discord
@@ -39,16 +41,6 @@ def _server_error(e: Exception, context: str, status_code: int = 500) -> JSONRes
     logger.exception("%s failed", context)
     return JSONResponse({"error": "Internal server error"}, status_code=status_code)
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-_GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-_LLM_KEY = os.getenv("LLM_API_KEY") or OPENROUTER_API_KEY or GROQ_API_KEY
-_LLM_URL = os.getenv("LLM_BASE_URL") or (_OPENROUTER_URL if OPENROUTER_API_KEY else _GROQ_URL)
-_LLM_MODEL = os.getenv("LLM_MODEL") or ("nvidia/nemotron-3-nano-30b-a3b:free" if OPENROUTER_API_KEY else "llama-3.1-8b-instant")
-_LLM_PROXY = os.getenv("LLM_PROXY", "").strip()
-_LLM_PROXIES = {"http": _LLM_PROXY, "https": _LLM_PROXY} if _LLM_PROXY else None
-
 
 def llm_providers() -> List[Dict[str, str]]:
     providers = []
@@ -57,22 +49,22 @@ def llm_providers() -> List[Dict[str, str]]:
     if custom_key or custom_url:
         providers.append({
             "name": "custom",
-            "url": custom_url or _OPENROUTER_URL,
+            "url": custom_url or config.OPENROUTER_URL,
             "key": custom_key or "local",
             "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
         })
-    if OPENROUTER_API_KEY and not any(p["key"] == OPENROUTER_API_KEY for p in providers):
+    if config.OPENROUTER_API_KEY and not any(p["key"] == config.OPENROUTER_API_KEY for p in providers):
         providers.append({
             "name": "openrouter",
-            "url": _OPENROUTER_URL,
-            "key": OPENROUTER_API_KEY,
+            "url": config.OPENROUTER_URL,
+            "key": config.OPENROUTER_API_KEY,
             "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
         })
-    if GROQ_API_KEY and not any(p["key"] == GROQ_API_KEY for p in providers):
+    if config.GROQ_API_KEY and not any(p["key"] == config.GROQ_API_KEY for p in providers):
         providers.append({
             "name": "groq",
-            "url": _GROQ_URL,
-            "key": GROQ_API_KEY,
+            "url": config.GROQ_URL,
+            "key": config.GROQ_API_KEY,
             "model": os.getenv("GROQ_MODEL", "").strip() or "llama-3.1-8b-instant",
         })
     return providers
@@ -295,7 +287,7 @@ def _is_public_ip(addr) -> bool:
         or addr.is_link_local or addr.is_multicast or addr.is_unspecified
     )
 
-def _resolve_all_public(hostname: str) -> None:
+def _resolve_all_public(hostname: str) -> str:
     import ipaddress
     import socket
     try:
@@ -311,8 +303,9 @@ def _resolve_all_public(hostname: str) -> None:
             raise ValueError("webhook_url resolved to an invalid address")
         if not _is_public_ip(addr):
             raise ValueError("webhook_url resolves to a private/internal address")
-        return
+        return str(addr)
     seen = set()
+    first_public = None
     for fam, _t, _p, _c, sa in infos:
         ip_str = sa[0]
         if ip_str in seen:
@@ -324,8 +317,12 @@ def _resolve_all_public(hostname: str) -> None:
             raise ValueError("webhook_url resolved to an invalid address")
         if not _is_public_ip(addr):
             raise ValueError("webhook_url resolves to a private/internal address")
+        if first_public is None:
+            first_public = str(addr)
     if not seen:
         raise ValueError("webhook_url hostname did not resolve")
+    return first_public
+
 
 def _validate_webhook_url(url: str) -> str:
     from urllib.parse import urlparse
@@ -335,10 +332,6 @@ def _validate_webhook_url(url: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("webhook_url must be http(s) with a hostname")
     _resolve_all_public(parsed.hostname)
-    try:
-        _requests.head(url, timeout=3, allow_redirects=False)
-    except Exception:
-        pass
     return url
 
 def _run_watchlist_once(entry: Dict[str, Any]) -> None:
@@ -393,12 +386,13 @@ def _start_watchlist_scheduler() -> None:
 
 def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
     from urllib.parse import urlparse
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return
     try:
-        _resolve_all_public(parsed.hostname)
-    except ValueError:
+        parsed = urlparse(url)
+        original_url = httpx.URL(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return
+        pinned_ip = _resolve_all_public(parsed.hostname)
+    except Exception:
         return
 
     webhook_format = os.environ.get("WEBHOOK_FORMAT", "raw")
@@ -410,11 +404,23 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
     if WEBHOOK_SECRET:
         headers["X-Prism-Secret"] = WEBHOOK_SECRET
+    original_host = original_url.raw_host.decode("ascii")
+    host_header = f"[{original_host}]" if ":" in original_host else original_host
+    if original_url.port is not None:
+        host_header = f"{host_header}:{original_url.port}"
+    headers["Host"] = host_header
     try:
-        _requests.post(
-            url, json=payload, headers=headers,
-            timeout=10, allow_redirects=False,
-        )
+        with httpx.Client(
+            timeout=10, follow_redirects=False, trust_env=False, verify=True,
+        ) as client:
+            request = client.build_request(
+                "POST",
+                original_url.copy_with(host=pinned_ip),
+                json=payload,
+                headers=headers,
+                extensions={"sni_hostname": original_host},
+            )
+            client.send(request, follow_redirects=False)
     except Exception:
         pass
 
@@ -772,7 +778,7 @@ async def list_watchlist(request: Request):
 @limiter.limit("60/minute")
 async def watchlist_alerts(request: Request, watch_id: str):
     from web import watchlist
-    validate_scan_id(watch_id)
+    validate_scan_id(watch_id, status_code=404)
     entry = watchlist.get_watchlist(watch_id)
     if not entry or (entry.get("owner") or ANONYMOUS_PRINCIPAL) != get_principal(request):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
@@ -782,7 +788,7 @@ async def watchlist_alerts(request: Request, watch_id: str):
 @limiter.limit("30/minute")
 async def delete_watchlist_entry(request: Request, watch_id: str):
     from web import watchlist
-    validate_scan_id(watch_id)
+    validate_scan_id(watch_id, status_code=404)
     if not watchlist.delete_watchlist(watch_id, get_principal(request)):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return {"deleted": watch_id}
@@ -791,7 +797,7 @@ async def delete_watchlist_entry(request: Request, watch_id: str):
 @limiter.limit("30/minute")
 async def patch_watchlist_entry(request: Request, watch_id: str, req: WatchlistPatchRequest):
     from web import watchlist
-    validate_scan_id(watch_id)
+    validate_scan_id(watch_id, status_code=404)
     entry = watchlist.set_paused(watch_id, get_principal(request), req.paused)
     if entry is None:
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
@@ -1134,6 +1140,31 @@ def _lookup_local_oui(mac: str) -> Optional[str]:
     first_three = ":".join(prefix.split(":")[:3])
     return oui_data.get(first_three)
 
+def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
+    """Ask macvendors.com for the vendor of a normalized MAC address.
+
+    A 404 means the prefix is not registered (random and locally administered
+    MACs hit this all the time), which is an answer, not a failure. A 429 means
+    the free API's rate limit was hit and the caller should retry shortly.
+    """
+    result: Dict[str, Any] = {"mac": normalized_mac, "vendor": None, "source": "api"}
+    try:
+        resp = _requests.get(
+            f"https://api.macvendors.com/{normalized_mac}",
+            timeout=10,
+            proxies=get_proxies(),
+        )
+    except _requests.RequestException:
+        return annotate(result, ERROR, "macvendors.com could not be reached")
+    if resp.status_code == 200:
+        result["vendor"] = resp.text.strip()
+        return annotate(result, OK)
+    if resp.status_code == 404:
+        return annotate(result, OK, "Vendor not registered")
+    if resp.status_code == 429:
+        return annotate(result, RATE_LIMITED, "macvendors.com rate limit, try again in a second")
+    return annotate(result, ERROR, f"API returned status {resp.status_code}")
+
 @app.post("/api/mac-lookup", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def mac_lookup(request: Request, req: dict):
@@ -1157,15 +1188,7 @@ async def mac_lookup(request: Request, req: dict):
 
     try:
         loop = asyncio.get_running_loop()
-        def _fetch():
-            resp = _requests.get(f"https://api.macvendors.com/{mac}", timeout=10)
-            if resp.status_code == 200:
-                return {"mac": normalized_mac, "vendor": resp.text.strip(), "source": "api"}
-            elif resp.status_code == 404:
-                return {"mac": normalized_mac, "vendor": None, "error": "Not found", "source": "api"}
-            else:
-                return {"mac": normalized_mac, "vendor": None, "error": f"API returned status {resp.status_code}", "source": "api"}
-        result = await loop.run_in_executor(None, _fetch)
+        result = await loop.run_in_executor(None, _fetch_mac_vendor, normalized_mac)
         if result.get("vendor") and not result.get("error"):
             _set_cache("mac", normalized_mac, result)
         return result
@@ -1306,7 +1329,7 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
                      "HTTP-Referer": "https://getprism.su", "X-Title": "PRISM OSINT"},
             json=body,
             timeout=(10, int(os.getenv("LLM_TIMEOUT", "90") or 90)),
-            proxies=_LLM_PROXIES,
+            proxies=config.LLM_PROXIES,
         )
     except Exception as e:
         return {"error": f"{provider['name']} could not be reached: {str(e)[:150]}"}

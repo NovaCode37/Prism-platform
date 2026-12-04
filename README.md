@@ -18,14 +18,14 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 
 > **AI analysis on the [live demo](https://getprism.su) can be slow.** The demo server sits in a region every hosted LLM provider blocks, so its AI calls are routed out through a proxy before they reach a model. It works, it is just slower than a normal instance, so give the summary a minute. A self-hosted instance with your own provider responds at full speed. See [the FAQ](#faq).
 
-> **Also from me:** [Claude Security Skills](https://github.com/NovaCode37/claude-security-skills), eight security skills for Claude Code. Secret scanning, Python SAST, prompt-injection testing, and HTTP, JWT, Dockerfile, CORS and dependency audits. Standard library only, nothing to install.
+> **Also from me:** [Claude Security Skills](https://github.com/NovaCode37/claude-security-skills), eight security skills for Claude Code that also run in CI. It runs in CI as a GitHub Action, `uses: NovaCode37/claude-security-skills@v1`, that puts secret-scanning and Python SAST findings on the exact line of your pull request; 1.4.0 adds `go.mod` support and catches HTTP calls without a timeout. Standard library only, nothing to install.
 
 
 <div align="center">
 
 ### Table of Contents
 
-[Why PRISM?](#why-prism) • [Overview](#overview) • [How it compares](#how-it-compares) • [Use cases](#use-cases) • [Features](#features) • [Showcase](#showcase) • [Quick Start](#quick-start) • [Configuration](#configuration) • [API](#api) • [Project Structure](#project-structure) • [Running Tests](#running-tests) • [CI/CD](#cicd) • [Roadmap](#roadmap) • [Star History](#star-history) • [Legal Notice](#legal-notice) • [Support the project](#support-the-project) • [Contributing](#contributing) • [Credits](#credits) • [License](#license)
+[Why PRISM?](#why-prism) • [Overview](#overview) • [How it compares](#how-it-compares) • [Use cases](#use-cases) • [Features](#features) • [Screenshots](#screenshots) • [Quick Start](#quick-start) • [Configuration](#configuration) • [API](#api) • [Project Structure](#project-structure) • [Running Tests](#running-tests) • [CI/CD](#cicd) • [Roadmap](#roadmap) • [Star History](#star-history) • [Legal Notice](#legal-notice) • [Support the project](#support-the-project) • [Contributing](#contributing) • [Credits](#credits) • [License](#license)
 
 </div>
 
@@ -43,7 +43,7 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 - **OPSEC Score**: aggregated 0-100 exposure risk score across data exposure, identity, infrastructure and web security
 - **HTML, PDF, CSV & Markdown reports**: export full scan results as HTML, PDF, CSV, or Markdown (locale-aware EN/RU/DE)
 - **Multi-language UI**: English, Russian, German, French, Spanish, Italian, Polish, Portuguese, and Chinese out of the box (i18n + auto-detect)
-- **Standalone CLI**: run scans headlessly via `python cli.py scan example.com --json`, and manage scheduled re-scans with `python cli.py watchlist add example.com --interval 6`
+- **Standalone CLI**: run scans headlessly via `python cli.py scan example.com --json`, manage scheduled re-scans with `python cli.py watchlist add example.com --interval 6`, and see which modules `-m` accepts and which are missing an API key with `python cli.py modules`
 - **Scan history & comparison**: browse past scans, load results, compare two scans side-by-side
 - **Webhook callbacks**: get notified on scan completion with HMAC-signed payloads (SSRF-protected), Slack/Discord formatters
 - **Hardened auth**: header-only API keys (`X-API-Key` / `Bearer`), no query-string secrets, strict CORS, per-principal scan isolation
@@ -62,7 +62,7 @@ PRISM queries 20-odd external sources and puts what comes back in one place. Tar
 - **Frontend**: Next.js 15 (App Router), React, TypeScript, Tailwind CSS, Leaflet (maps)
 - **AI**: OpenRouter (Nvidia Nemotron) or Groq (Llama-3) for summary and chat
 - **Infrastructure**: Docker, docker-compose, GitHub Actions CI/CD
-- **Tests**: pytest, 435 cases, network mocked
+- **Tests**: pytest, 500+ cases, network mocked
 
 <p align="center">
   <img src="docs/pics/main_showcase/main_showcase.png" alt="PRISM Dashboard" width="720" />
@@ -117,7 +117,7 @@ What PRISM does that those generally do not: results stream into a browser while
 | Censys | Host services, ASN, certificate → subdomain discovery | Censys |
 | VirusTotal | Domain/IP reputation, malware detections | VirusTotal |
 | AbuseIPDB | IP abuse confidence score | AbuseIPDB |
-| Dark Web Checker | .onion mirrors via Ahmia + DarkSearch | none |
+| Dark Web Checker | .onion mirrors via Ahmia | none |
 | Infostealer Exposure | Machines infected by stealers carrying the target's credentials (opt-in) | Hudson Rock |
 | Domain Exposure | Yearly exposure trend, malware families, affected services (opt-in) | Lunar |
 | Website Analyzer | Tech stack, emails, social links, metadata | none |
@@ -140,7 +140,7 @@ Infostealer Exposure and Domain Exposure are off unless you set `HUDSONROCK_ENAB
 
 ---
 
-## Showcase
+## Screenshots
 
 <p align="center">
   <img src="docs/gifs/scan_showcase.gif" alt="Scan Progress" width="720" />
@@ -245,7 +245,7 @@ Nothing to clone and nothing to build:
 docker run -p 8080:8080 -e ALLOW_ANON_API=true ghcr.io/novacode37/prism-platform:latest
 ```
 
-Images are published for `linux/amd64` and `linux/arm64`, so this works on a Raspberry Pi or an ARM VPS as well. Tags follow releases: `latest`, `2.10`, `2.10.0`, plus `edge` built from `main`.
+Images are published for `linux/amd64` and `linux/arm64`, so this works on a Raspberry Pi or an ARM VPS as well. Tags follow releases: `latest`, the minor line (for example `2.12`) and the exact version (`2.12.1`), plus `edge` built from `main`.
 
 If you need somewhere to put it, [Timeweb Cloud](https://timeweb.cloud/?i=146939) rents plain Linux servers by the month. That is a referral link: same price to you, and it pays for this project's domain.
 
@@ -367,7 +367,7 @@ prism/
 │   ├── shodan_lookup.py          # Shodan host intelligence
 │   ├── censys_lookup.py          # Censys host + certificate search
 │   ├── wayback.py                # Wayback Machine snapshots + sensitive URLs
-│   ├── onion_checker.py          # .onion mirror checker (Ahmia + DarkSearch)
+│   ├── onion_checker.py          # .onion mirror checker (Ahmia)
 │   ├── darkweb_search.py         # Dark-web mentions search
 │   ├── blackbird.py              # Username search (async, 50+ platforms)
 │   ├── maigret_wrapper.py        # Deep username search (3000+ sites)
@@ -396,7 +396,7 @@ prism/
 │       ├── components/           # UI (Topbar, Sidebar, Map, Graph, ...)
 │       └── lib/                  # API client, i18n, types
 │
-└── tests/                        # 435 pytest tests
+└── tests/                        # 500+ pytest tests
     ├── test_modules.py
     ├── test_modules_extended.py
     ├── test_v2_1_modules.py
@@ -408,7 +408,7 @@ prism/
 ## Running Tests
 
 ```bash
-pip install pytest pytest-cov pytest-asyncio
+pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 # or with coverage:
 pytest tests/ -v --cov=modules --cov=web --cov-report=term-missing
@@ -430,6 +430,10 @@ GitHub Actions pipeline (`.github/workflows/ci.yml`):
 1. **Lint**: flake8
 2. **Test**: pytest with coverage
 3. **Build**: Docker image
+
+Pushing a `v*` tag runs `.github/workflows/release-image.yml`, which runs the
+whole CI pipeline above first and only builds and publishes the image to GHCR
+if it passes.
 
 ---
 
@@ -477,7 +481,7 @@ You are responsible for how you use the results. The author assumes no liability
 
 ## Support the project
 
-If PRISM is useful to you, a ⭐ is the best free way to help. If you'd like to support development financially:
+If PRISM is useful to you, a star is the best free way to help. If you'd like to support development financially:
 
 - **[DonationAlerts](https://dalink.to/novastro)**
 - **[DonatePay](https://donatepay.ru/don/1532982)** (card, RU wallets, and more)
@@ -577,7 +581,7 @@ For security issues, see [SECURITY.md](SECURITY.md).
 
 ## Development note
 
-PRISM is built by one person, with AI assistance as part of the workflow. Everything gets reviewed and tested before it lands: 435 tests covering module mocking, SSRF and auth, and reverse-proxy behaviour. Bug reports and pull requests are welcome.
+PRISM is built by one person, with AI assistance as part of the workflow. Everything gets reviewed and tested before it lands: 500+ tests covering module mocking, SSRF and auth, and reverse-proxy behaviour. Bug reports and pull requests are welcome.
 
 ---
 

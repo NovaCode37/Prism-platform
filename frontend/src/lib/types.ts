@@ -38,8 +38,9 @@ export interface OpsecFinding {
 }
 
 export interface OpsecScore {
-  score: number;
-  risk_level: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'MINIMAL';
+  score: number | null;
+  risk_level: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'MINIMAL' | 'NOT_ASSESSED';
+  reason?: string;
   categories: Record<string, OpsecCategory>;
   all_findings: OpsecFinding[];
 }
@@ -322,7 +323,8 @@ export interface GitHubData extends ModuleStatusFields {
     avatar_url?: string | null;
     html_url?: string | null;
   } | null;
-  repo_count?: number;
+  repo_count?: number | null;
+  commit_emails_checked?: boolean | null;
   total_stars?: number;
   top_languages?: { language: string; count: number }[];
   emails?: string[];
@@ -349,7 +351,7 @@ export interface OnionData {
   target?: string;
   total_found?: number;
   results?: { source?: string; url: string; title?: string | null; description?: string | null }[];
-  sources?: { ahmia?: number; darksearch?: number };
+  sources?: { ahmia?: number };
 }
 
 export interface UrlScanResult {
@@ -369,6 +371,7 @@ export interface CryptoResult {
   type?: string;
   balance?: string;
   balance_usd?: string;
+  price_unavailable?: string;
   total_received?: string;
   total_sent?: string;
   tx_count?: number;
@@ -383,7 +386,7 @@ export interface DarkWebResult {
   error?: string;
 }
 
-export interface QrResult {
+export interface QrResult extends ModuleStatusFields {
   decoded?: string;
   type?: string;
   is_url?: boolean;

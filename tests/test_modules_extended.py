@@ -452,58 +452,6 @@ class TestCryptoLookupStatuses:
             assert result["error"] is None
 
 
-class TestDarkWebSearchStatuses:
-    def _search_with_status(self, monkeypatch, status_code, results=None):
-        from modules.darkweb_search import DarkWebSearch
-
-        class MockResponse:
-            def __init__(self):
-                self.status_code = status_code
-
-            def json(self):
-                if results is None:
-                    return {"results": [{"title": "example", "url": "http://example.onion", "description": "result"}]}
-                return {"results": results}
-
-        monkeypatch.setattr("modules.darkweb_search.get_proxies", lambda: None)
-        monkeypatch.setattr("modules.darkweb_search.requests.get", lambda *args, **kwargs: MockResponse())
-        return DarkWebSearch().search("example")
-
-    def test_success_is_ok(self, monkeypatch):
-        from modules.module_status import OK
-
-        result = self._search_with_status(monkeypatch, 200)
-
-        assert result["status"] == OK
-        assert result["error"] is None
-        assert result["results"]
-
-    def test_successful_empty_search_is_ok(self, monkeypatch):
-        from modules.module_status import OK
-
-        result = self._search_with_status(monkeypatch, 200, results=[])
-
-        assert result["status"] == OK
-        assert result["error"] is None
-        assert result["results"] == []
-
-    def test_http_429_is_rate_limited(self, monkeypatch):
-        from modules.module_status import RATE_LIMITED
-
-        result = self._search_with_status(monkeypatch, 429)
-
-        assert result["status"] == RATE_LIMITED
-        assert result["error"] is None
-
-    def test_other_http_failure_is_error(self, monkeypatch):
-        from modules.module_status import ERROR
-
-        result = self._search_with_status(monkeypatch, 503)
-
-        assert result["status"] == ERROR
-        assert "503" in result["error"]
-
-
 class TestHLRLookup:
     def test_validate_valid_phone(self):
         from modules.hlr_lookup import HLRLookup
@@ -567,6 +515,47 @@ class TestHLRLookup:
         result = HLRLookup().validate_phone("+43800901051")
         assert result["country"] == "Austria"
         assert result["country_code"] == "AT"
+
+    def test_reverse_lookup_partial_failure(self, monkeypatch):
+        import requests
+        from modules.hlr_lookup import HLRLookup
+
+        def mock_get(url, *args, **kwargs):
+            class MockResp:
+                def __init__(self, code, json_data):
+                    self.status_code = code
+                    self._json = json_data
+                    self.text = "владелец: Иван Иванович\n<div class='comment'>Good guy</div>"
+                def json(self): return self._json
+
+            if "numlookupapi" in url:
+                return MockResp(200, {"city": "Moscow", "carrier": "MTS"})
+            elif "kto-zvonil.ru" in url:
+                return MockResp(500, {})
+            elif "zvonili.com" in url:
+                raise requests.exceptions.Timeout("Timeout")
+            return MockResp(404, {})
+
+        monkeypatch.setattr(requests, "get", mock_get)
+        result = HLRLookup().reverse_lookup("+79001234567")
+        assert "numlookupapi.com" in result["sources"]
+        assert any(f["source"] == "kto-zvonil.ru" for f in result["sources_failed"])
+        assert any(f["source"] == "zvonili.com" for f in result["sources_failed"])
+        assert result.get("status") != "ERROR"
+
+    def test_reverse_lookup_all_failed(self, monkeypatch):
+        import requests
+        from modules.hlr_lookup import HLRLookup
+        from modules.module_status import classify, ERROR
+
+        def mock_get(*args, **kwargs):
+            raise requests.exceptions.Timeout("Timeout")
+
+        monkeypatch.setattr(requests, "get", mock_get)
+        result = HLRLookup().reverse_lookup("+79001234567")
+        assert len(result["sources"]) == 0
+        assert len(result["sources_failed"]) == 3
+        assert classify(result) == ERROR
 
 class TestLeakLookup:
     def test_check_email_hibp_not_found(self, monkeypatch):
@@ -703,6 +692,180 @@ class TestLeakLookup:
         assert "is_compromised" in result
         assert result["is_compromised"] is False
 
+class TestShodanHostStatus:
+    def _lookup(self):
+        from modules.shodan_lookup import ShodanLookup
+        sh = ShodanLookup()
+        sh.api_key = "fakekey"
+        return sh
+
+    def test_host_info_404_is_ok_with_empty_data(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, OK
+
+        class MockResp:
+            status_code = 404
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: MockResp())
+        result = self._lookup().host_info("192.0.2.1")
+        assert classify(result) == OK
+        assert result["status"] == OK
+        assert result["error"] is None
+        assert result["status_reason"] == "No information available for this IP in Shodan"
+        assert result["open_ports"] == []
+        assert result["services"] == []
+        assert result["vulns"] == []
+
+    def test_host_info_unexpected_status_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        class MockResp:
+            status_code = 500
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: MockResp())
+        result = self._lookup().host_info("192.0.2.1")
+        assert classify(result) == ERROR
+        assert result["status"] == ERROR
+        assert result["error"] == "Shodan API returned 500"
+        assert result["status_reason"] == "Shodan API returned 500"
+
+    def test_host_info_exception_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        def _boom(*a, **k):
+            raise requests.exceptions.ConnectionError("connection refused")
+
+        monkeypatch.setattr(requests, "get", _boom)
+        result = self._lookup().host_info("192.0.2.1")
+        assert classify(result) == ERROR
+        assert result["status"] == ERROR
+        assert result["error"] == "connection refused"
+
+    def test_search_unexpected_status_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        class MockResp:
+            status_code = 502
+            text = "bad gateway"
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: MockResp())
+        result = self._lookup().search("apache")
+        assert classify(result) == ERROR
+        assert result["error"].startswith("Shodan API returned 502")
+
+
+class TestLeakLookupStatus:
+    def _lookup(self):
+        from modules.leak_lookup import LeakLookup
+        ll = LeakLookup()
+        ll.leak_lookup_key = "fakekey"
+        ll.hibp_key = "fakekey"
+        return ll
+
+    def _resp(self, status, payload=None, text=""):
+        class MockResp:
+            status_code = status
+            def json(self):
+                return payload
+        MockResp.text = text
+        return MockResp()
+
+    def test_leak_lookup_not_found_is_ok(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, OK
+
+        resp = self._resp(200, {"message": "Not found"})
+        monkeypatch.setattr(requests, "post", lambda *a, **k: resp)
+        result = self._lookup().check_leak_lookup("clean@example.com")
+        assert classify(result) == OK
+        assert result["found"] is False
+        assert result["error"] is None
+
+    def test_leak_lookup_unknown_message_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        resp = self._resp(200, {"error": "true", "message": "INVALID TYPE"})
+        monkeypatch.setattr(requests, "post", lambda *a, **k: resp)
+        result = self._lookup().check_leak_lookup("x@example.com")
+        assert classify(result) == ERROR
+        assert result["status"] == ERROR
+        assert result["error"] == "INVALID TYPE"
+
+    def test_leak_lookup_unexpected_status_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        monkeypatch.setattr(requests, "post", lambda *a, **k: self._resp(500))
+        result = self._lookup().check_leak_lookup("x@example.com")
+        assert classify(result) == ERROR
+        assert result["error"] == "API returned status 500"
+
+    def test_leak_lookup_exception_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        def _boom(*a, **k):
+            raise RuntimeError("timeout")
+
+        monkeypatch.setattr(requests, "post", _boom)
+        result = self._lookup().check_leak_lookup("x@example.com")
+        assert classify(result) == ERROR
+        assert result["error"] == "timeout"
+
+    @pytest.mark.parametrize("method,label", [
+        ("check_email_hibp", "HIBP returned status 500"),
+        ("check_email_xon", "XposedOrNot returned status 500"),
+        ("check_email_leakcheck", "LeakCheck returned status 500"),
+    ])
+    def test_email_checks_unexpected_status_is_error(self, monkeypatch, method, label):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: self._resp(500))
+        result = getattr(self._lookup(), method)("x@example.com")
+        assert classify(result) == ERROR
+        assert result["status"] == ERROR
+        assert result["error"] == label
+
+    @pytest.mark.parametrize("method", ["check_email_hibp", "check_email_xon", "check_email_leakcheck"])
+    def test_email_checks_exception_is_error(self, monkeypatch, method):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        def _boom(*a, **k):
+            raise requests.exceptions.ConnectionError("unreachable")
+
+        monkeypatch.setattr(requests, "get", _boom)
+        result = getattr(self._lookup(), method)("x@example.com")
+        assert classify(result) == ERROR
+        assert result["error"] == "unreachable"
+
+    def test_password_pwned_unexpected_status_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: self._resp(503))
+        result = self._lookup().check_password_pwned("hunter2")
+        assert classify(result) == ERROR
+        assert result["error"] == "API returned status 503"
+
+    def test_password_pwned_exception_is_error(self, monkeypatch):
+        import requests
+        from modules.module_status import classify, ERROR
+
+        def _boom(*a, **k):
+            raise requests.exceptions.Timeout("slow")
+
+        monkeypatch.setattr(requests, "get", _boom)
+        result = self._lookup().check_password_pwned("hunter2")
+        assert classify(result) == ERROR
+        assert result["error"] == "slow"
+
+
 class TestVirusTotal:
     def test_no_api_key(self, monkeypatch):
         from modules.threat_intel import VirusTotal
@@ -810,6 +973,40 @@ class TestAbuseIPDB:
         assert result["is_tor"] is True
         assert result["country"] == "CN"
         assert result["error"] is None
+
+    def test_check_ip_rate_limited(self, monkeypatch):
+        import requests
+        from modules.threat_intel import AbuseIPDB
+        from modules.module_status import classify, RATE_LIMITED
+
+        class MockResp:
+            status_code = 429
+            def json(self):
+                return {}
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: MockResp())
+        monkeypatch.setattr("modules.threat_intel.ABUSEIPDB_API_KEY", "fakekey")
+        result = AbuseIPDB().check_ip("1.2.3.4")
+        assert classify(result) == RATE_LIMITED
+        assert result["error"] is None
+        assert "rate limit" in result["status_reason"]
+
+    def test_check_ip_server_error(self, monkeypatch):
+        import requests
+        from modules.threat_intel import AbuseIPDB
+        from modules.module_status import classify, ERROR
+
+        class MockResp:
+            status_code = 500
+            def json(self):
+                return {}
+
+        monkeypatch.setattr(requests, "get", lambda *a, **k: MockResp())
+        monkeypatch.setattr("modules.threat_intel.ABUSEIPDB_API_KEY", "fakekey")
+        result = AbuseIPDB().check_ip("1.2.3.4")
+        assert classify(result) == ERROR
+        assert result["error"] == "AbuseIPDB returned 500"
+        assert result["status_reason"] == "AbuseIPDB returned 500"
 
 class TestBlackbird:
     def test_sites_dict_not_empty(self):
@@ -998,12 +1195,35 @@ class TestEmailHeaderAnalyzer:
 
     def test_parse_received_ip_returns_public(self):
         from modules.email_header_analyzer import _parse_received_ip
-        result = _parse_received_ip("from mail.example.com (203.0.113.5)")
-        assert result == "203.0.113.5"
+        result = _parse_received_ip("from mail.example.com (8.8.8.8)")
+        assert result == "8.8.8.8"
 
     def test_parse_received_ip_no_ip(self):
         from modules.email_header_analyzer import _parse_received_ip
         assert _parse_received_ip("from localhost by localhost") is None
+
+    def test_parse_received_ip_gmail_ipv6(self):
+        from modules.email_header_analyzer import _parse_received_ip
+        line = ("from mail-ej1-f41.google.com (mail-ej1-f41.google.com "
+                "[2a00:1450:4864:20::641])")
+        assert _parse_received_ip(line) == "2a00:1450:4864:20::641"
+ 
+    def test_parse_received_ip_ipv6_prefixed(self):
+        from modules.email_header_analyzer import _parse_received_ip
+        line = "from mx.example.org ([IPv6:2a00:1450:4864:20::641])"
+        assert _parse_received_ip(line) == "2a00:1450:4864:20::641"
+ 
+    def test_parse_received_ip_skips_cgnat(self):
+        from modules.email_header_analyzer import _parse_received_ip
+        assert _parse_received_ip("from mail.example.com (100.64.1.1)") is None
+ 
+    def test_parse_received_ip_skips_link_local(self):
+        from modules.email_header_analyzer import _parse_received_ip
+        assert _parse_received_ip("from mail.example.com (169.254.10.20)") is None
+ 
+    def test_parse_received_ip_rejects_invalid_octet(self):
+        from modules.email_header_analyzer import _parse_received_ip
+        assert _parse_received_ip("from mail.example.com (999.1.1.1)") is None
 
     def test_parse_received_ip_allows_public_172(self):
         from modules.email_header_analyzer import _parse_received_ip
@@ -1013,7 +1233,7 @@ class TestEmailHeaderAnalyzer:
 
     def test_parse_received_ip_allows_public_192(self):
         from modules.email_header_analyzer import _parse_received_ip
-        assert _parse_received_ip("from mail.example.com (192.0.2.1)") == "192.0.2.1"
+        assert _parse_received_ip("from mail.example.com (192.30.255.112)") == "192.30.255.112"
         assert _parse_received_ip("from mail.example.com (192.168.1.1)") is None
 
 class TestOpsecScoreExtended:
@@ -1120,3 +1340,228 @@ class TestGraphBuilderExtended:
             graph = build_graph("target", scan_type, {})
             assert "nodes" in graph
             assert "edges" in graph
+
+
+class TestExtraToolsStatuses:
+    def test_whois_missing_dependency_is_skipped(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "WHOIS_AVAILABLE", False)
+        result = extra_tools.WhoisLookup().lookup("example.com")
+
+        assert result["status"] == "skipped"
+        assert result["status_reason"] == "python-whois not installed. Run: pip install python-whois"
+        assert result["error"] is None
+
+    def test_whois_success_is_ok(self, monkeypatch):
+        from types import SimpleNamespace
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "WHOIS_AVAILABLE", True)
+        monkeypatch.setattr(
+            extra_tools,
+            "whois",
+            SimpleNamespace(whois=lambda domain: SimpleNamespace(
+                registrar="Example Registrar",
+                org="Example Org",
+                country="US",
+                creation_date=None,
+                expiration_date=None,
+                updated_date=None,
+                name_servers=["NS1.EXAMPLE.COM"],
+                status=["active"],
+                emails=["admin@example.com"],
+            )),
+            raising=False,
+        )
+
+        result = extra_tools.WhoisLookup().lookup("example.com")
+
+        assert result["status"] == "ok"
+        assert result["error"] is None
+        assert result["registrar"] == "Example Registrar"
+        assert result["whois_status"] == ["active"]
+
+    def test_whois_exception_is_error(self, monkeypatch):
+        from types import SimpleNamespace
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "WHOIS_AVAILABLE", True)
+        monkeypatch.setattr(
+            extra_tools,
+            "whois",
+            SimpleNamespace(whois=lambda domain: (_ for _ in ()).throw(RuntimeError("lookup failed"))),
+            raising=False,
+        )
+
+        result = extra_tools.WhoisLookup().lookup("example.com")
+
+        assert result["status"] == "error"
+        assert result["error"] == "lookup failed"
+
+    def test_geoip_success_is_ok(self, monkeypatch):
+        import socket
+        from modules import extra_tools
+
+        monkeypatch.setattr(socket, "gethostbyname", lambda host: "203.0.113.1")
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+
+        class Response:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {"ip": "203.0.113.1", "country": "US"}
+
+        monkeypatch.setattr(extra_tools.requests, "get", lambda *args, **kwargs: Response())
+        result = extra_tools.GeoIPLookup().lookup("example.com")
+
+        assert result["status"] == "ok"
+        assert result["error"] is None
+        assert result["country_name"] == "United States"
+
+    def test_geoip_rate_limit_is_rate_limited(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+
+        class Response:
+            status_code = 429
+
+        monkeypatch.setattr(extra_tools.requests, "get", lambda *args, **kwargs: Response())
+        result = extra_tools.GeoIPLookup().lookup("203.0.113.1")
+
+        assert result["status"] == "rate_limited"
+        assert result["status_reason"] == "ipinfo API rate limit reached"
+        assert result["error"] is None
+
+    def test_geoip_http_failure_is_error(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+
+        class Response:
+            status_code = 503
+
+        monkeypatch.setattr(extra_tools.requests, "get", lambda *args, **kwargs: Response())
+        result = extra_tools.GeoIPLookup().lookup("203.0.113.1")
+
+        assert result["status"] == "error"
+        assert result["error"] == "API returned status 503"
+
+    def test_geoip_request_exception_is_error(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+        monkeypatch.setattr(
+            extra_tools.requests,
+            "get",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("request failed")),
+        )
+        result = extra_tools.GeoIPLookup().lookup("203.0.113.1")
+
+        assert result["status"] == "error"
+        assert result["error"] == "request failed"
+
+    def test_dns_missing_dependency_is_skipped(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "DNS_AVAILABLE", False)
+        result = extra_tools.DNSLookup().lookup("example.com")
+
+        assert result["status"] == "skipped"
+        assert result["status_reason"] == "dnspython not installed. Run: pip install dnspython"
+        assert result["error"] is None
+
+    def test_dns_success_is_ok(self, monkeypatch):
+        import dns
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "DNS_AVAILABLE", True)
+        monkeypatch.setattr(
+            dns.resolver,
+            "resolve",
+            lambda domain, record_type: ["203.0.113.1"],
+        )
+        result = extra_tools.DNSLookup().lookup("example.com", ["A"])
+
+        assert result["status"] == "ok"
+        assert result["error"] is None
+        assert result["records"] == {"A": ["203.0.113.1"]}
+
+    def test_dns_nxdomain_is_ok_with_reason(self, monkeypatch):
+        import dns
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "DNS_AVAILABLE", True)
+        monkeypatch.setattr(
+            dns.resolver,
+            "resolve",
+            lambda domain, record_type: (_ for _ in ()).throw(dns.resolver.NXDOMAIN()),
+        )
+        result = extra_tools.DNSLookup().lookup("missing.example", ["A", "MX"])
+
+        assert result["status"] == "ok"
+        assert result["status_reason"] == "Domain does not exist"
+        assert result["records"] == {}
+        assert result["error"] is None
+
+    def test_dns_timeout_is_error(self, monkeypatch):
+        import dns
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "DNS_AVAILABLE", True)
+        monkeypatch.setattr(
+            dns.resolver,
+            "resolve",
+            lambda domain, record_type: (_ for _ in ()).throw(dns.exception.Timeout()),
+        )
+        result = extra_tools.DNSLookup().lookup("example.com", ["A"])
+
+        assert result["status"] == "error"
+        assert result["error"] == "DNS query timeout"
+
+    def test_dns_exception_is_error(self, monkeypatch):
+        import dns
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "DNS_AVAILABLE", True)
+        monkeypatch.setattr(
+            dns.resolver,
+            "resolve",
+            lambda domain, record_type: (_ for _ in ()).throw(RuntimeError("resolver failed")),
+        )
+        result = extra_tools.DNSLookup().lookup("example.com", ["A"])
+
+        assert result["status"] == "error"
+        assert result["error"] == "resolver failed"
+
+    def test_website_success_is_ok(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+
+        class Response:
+            text = "<html><title>Example</title></html>"
+            headers = {"Server": "nginx"}
+
+        monkeypatch.setattr(extra_tools.requests, "get", lambda *args, **kwargs: Response())
+        result = extra_tools.WebsiteAnalyzer().analyze("example.com")
+
+        assert result["status"] == "ok"
+        assert result["error"] is None
+        assert result["title"] == "Example"
+
+    def test_website_exception_is_error(self, monkeypatch):
+        from modules import extra_tools
+
+        monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
+        monkeypatch.setattr(
+            extra_tools.requests,
+            "get",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("site request failed")),
+        )
+        result = extra_tools.WebsiteAnalyzer().analyze("example.com")
+
+        assert result["status"] == "error"
+        assert result["error"] == "site request failed"

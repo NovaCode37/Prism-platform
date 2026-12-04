@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Alternar menu",
     "toggleLanguage": "Alternar idioma",
-    "githubRepository": "Repositório do GitHub"
+    "githubRepository": "Repositório do GitHub",
+    "watch": "Monitorar",
+    "extension": "Extensão",
+    "report": "Relatar",
+    "star": "Estrela"
   },
   "sidebar": {
     "target": "Alvo",
@@ -141,6 +145,7 @@
       "totalSent": "Total enviado",
       "transactions": "Transações",
       "openExplorer": "Abrir explorer",
+      "priceUnavailable": "Preço indisponível",
       "notFound": "Não encontrado"
     },
     "qr": {
@@ -198,6 +203,7 @@
       "dmarc": "DMARC",
       "origin": "Origem",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "Cidade",
       "country": "País",
       "org": "Org",
@@ -218,6 +224,18 @@
       "decode": "Decodificar",
       "output": "Saída",
       "invalid": "Entrada inválida para o modo selecionado."
+    },
+    "subnet": {
+      "calculate": "Calcular",
+      "networkAddress": "Endereço de rede",
+      "subnetMask": "Máscara de sub-rede",
+      "wildcardMask": "Máscara curinga",
+      "broadcastAddress": "Endereço de broadcast",
+      "firstUsableIp": "Primeiro IP utilizável",
+      "lastUsableIp": "Último IP utilizável",
+      "usableHosts": "Hosts utilizáveis",
+      "totalAddresses": "Total de endereços",
+      "ipType": "Tipo de IP"
     },
     "jwt": {
       "title": "Decodificador JWT",
@@ -247,6 +265,11 @@
     "mdReport": "Baixar Markdown",
     "copyCurl": "Copiar como cURL",
     "scanAnother": "Nova verificação",
+    "github": {
+      "repositoriesScanned": "Repositórios analisados",
+      "notChecked": "não verificado",
+      "commitEmailsNotChecked": "Os e-mails dos commits não foram verificados"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -279,7 +302,7 @@
       "infrastructure": { "label": "Infraestrutura", "tooltip": "Serviços expostos, portas abertas, higiene fraca de DNS/WHOIS, alertas de threat-intel." },
       "web_security": { "label": "Segurança web", "tooltip": "TLS, cabeçalhos de segurança, certificate transparency, caminhos sensíveis arquivados." }
     },
-    "common": { "yes": "Sim", "no": "Não", "unknown": "Desconhecido", "points": "pts" },
+    "common": { "yes": "Sim", "no": "Não", "unknown": "Desconhecido", "points": "pts", "moduleRetry": "Use o botão de atualizar para tentar novamente.", "skippedKeyHint": "adicione {key} ao .env para ativar este módulo.", "skippedHint": "adicione a chave ao .env para ativar este módulo.", "noSecurityFindings": "Nenhum problema de segurança", "noDnsRecords": "Nenhum registro DNS encontrado", "noThreats": "Nenhuma ameaça detectada" },
     "findings": { "title": "Resultados de segurança", "none": "Nenhum resultado de segurança" },
     "whois": { "title": "Registro WHOIS", "registrar": "Registrar", "organization": "Organização", "country": "País", "created": "Criado", "expires": "Expira", "emails": "E-mails", "nameServers": "Servidores de nomes" },
     "dns": { "title": "Registros DNS" },
@@ -293,7 +316,7 @@
     "wayback": { "title": "Wayback Machine", "summaryFmt": "{n} snapshots · Primeiro: {first} · Último: {last}", "recent": "Snapshots recentes", "sensitive": "URLs sensíveis no arquivo" },
     "emailrep": { "title": "Reputação de e-mail", "reputation": "Reputação", "suspicious": "Suspeito", "validMx": "MX válido", "deliverable": "Entregável", "spf": "SPF", "dmarc": "DMARC", "domainRep": "Reputação do domínio", "mxRecords": "Registros MX", "disposableWarn": "⚠ E-mail descartável detectado", "spoofableWarn": "⚠ Domínio falsificável (SPF/DMARC ausentes)", "freeProvider": "Provedor de e-mail gratuito" },
     "smtp": { "title": "Verificação SMTP", "exists": "Existe", "connect": "Conexão SMTP", "catchAllWarn": "⚠ Servidor catch-all (aceita qualquer endereço)", "details": "Detalhes" },
-    "breaches": { "title": "Verificação de vazamentos", "found": "Vazamentos encontrados", "breachedServices": "Serviços vazados", "total": "Total de vazamentos" },
+    "breaches": { "title": "Verificação de vazamentos", "found": "Vazamentos encontrados", "breachedServices": "Serviços vazados", "total": "Total de vazamentos", "none": "Nenhum vazamento encontrado" },
     "dorks": { "title": "Google Dorks" },
     "phone": { "title": "Inteligência telefônica", "valid": "Válido", "country": "País", "countryCode": "Código do país", "region": "Região", "carrier": "Operadora", "lineType": "Tipo de linha", "timezones": "Fusos horários", "ownerName": "Nome do dono", "address": "Endereço" },
     "telegram": { "title": "Perfil do Telegram", "found": "Encontrado", "username": "Usuário", "name": "Nome", "bio": "Bio", "type": "Tipo", "followers": "Seguidores" },
@@ -307,7 +330,8 @@
     "emailsCopied": "E-mails copiados!",
     "filterPlatforms": "Filtrar plataformas...",
     "searchGoogle": "Pesquisar no Google",
-    "sendMessage": "Enviar mensagem"
+    "sendMessage": "Enviar mensagem",
+    "fields": {"copyIp": "Copiar IP", "copyTarget": "Copiar alvo", "copyEmail": "Copiar e-mail", "copyDomain": "Copiar domínio", "copyDnsRecord": "Copiar registro DNS", "copySubdomain": "Copiar subdomínio", "copyUsernameUrl": "Copiar URL", "copyShodanPort": "Copiar porta", "copyPort": "Copiar porta", "copyOnionUrl": "Copiar endereço .onion", "copySummary": "Copiar resumo", "company": "Empresa", "location": "Localização", "blog": "Blog", "twitter": "Twitter", "publicRepos": "Repositórios Públicos", "totalStars": "Total de Estrelas", "joined": "Entrou", "displayName": "Nome de exibição", "totalCompromised": "Total Comprometido", "employees": "Funcionários", "users": "Usuários", "thirdParties": "Terceiros", "passwordsAnalysed": "Senhas Analisadas", "tooWeak": "Muito fraca", "weak": "Fraca", "strong": "Forte", "recordsFound": "Registros Encontrados", "corporateServices": "Serviços Corporativos", "userServices": "Serviços de Usuário", "period": "Período", "totalEvents": "Total de Eventos", "infostealerEvents": "Eventos de Infostealer", "dataBreachEvents": "Eventos de Vazamento", "employeeEvents": "Eventos de Funcionários", "clientEvents": "Eventos de Clientes", "firstSeen": "Visto pela primeira vez", "lastSeen": "Visto pela última vez"}
   },
   "watchlist": {
     "title": "Listas de monitoramento",
@@ -339,6 +363,21 @@
     "resume": "Retomar lista",
     "paused": "Pausado",
     "failedToToggle": "Falha ao atualizar a lista"
+  },
+  "compare": {
+    "title": "Comparação de varreduras",
+    "scanA": "Varredura A",
+    "scanB": "Varredura B",
+    "field": "Campo",
+    "noDifferences": "Nenhuma diferença encontrada",
+    "back": "Voltar",
+    "showUnchanged": "Mostrar inalterados",
+    "added": "adicionado",
+    "removed": "removido",
+    "changed": "alterado",
+    "unchanged": "inalterado",
+    "failedToLoad": "Falha ao carregar uma ou ambas as varreduras",
+    "scansNotFound": "Varreduras não encontradas"
   },
   "common": {
     "copy": "Copiar",

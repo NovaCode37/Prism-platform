@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "Przełącz menu",
     "toggleLanguage": "Zmień język",
-    "githubRepository": "Repozytorium GitHub"
+    "githubRepository": "Repozytorium GitHub",
+    "watch": "Obserwuj",
+    "extension": "Rozszerzenie",
+    "report": "Zgłoś",
+    "star": "Gwiazdka"
   },
   "sidebar": {
     "target": "Cel",
@@ -187,6 +191,7 @@
       "totalSent": "Wysłano",
       "transactions": "Transakcje",
       "openExplorer": "Otwórz w Eksploratorze",
+      "priceUnavailable": "Cena niedostępna",
       "notFound": "Nie znaleziono"
     },
     "qr": {
@@ -244,6 +249,7 @@
       "dmarc": "DMARC",
       "origin": "Pochodzenie",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "Miasto",
       "country": "Kraj",
       "org": "Organizacja",
@@ -264,6 +270,18 @@
       "decode": "Zdekoduj",
       "output": "Wynik",
       "invalid": "Nieprawidłowe dane wejściowe dla wybranego trybu."
+    },
+    "subnet": {
+      "calculate": "Oblicz",
+      "networkAddress": "Adres sieci",
+      "subnetMask": "Maska podsieci",
+      "wildcardMask": "Maska odwrotna",
+      "broadcastAddress": "Adres rozgłoszeniowy",
+      "firstUsableIp": "Pierwszy użyteczny IP",
+      "lastUsableIp": "Ostatni użyteczny IP",
+      "usableHosts": "Użyteczne hosty",
+      "totalAddresses": "Łączna liczba adresów",
+      "ipType": "Typ IP"
     },
     "jwt": {
       "title": "Dekoder JWT",
@@ -293,6 +311,11 @@
     "mdReport": "Pobierz Markdown",
     "copyCurl": "Kopiuj jako cURL",
     "scanAnother": "Skanuj kolejny cel",
+    "github": {
+      "repositoriesScanned": "Przeskanowane repozytoria",
+      "notChecked": "nie sprawdzono",
+      "commitEmailsNotChecked": "E-maile commitów nie zostały sprawdzone"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -341,7 +364,8 @@
     "yes": "Tak",
     "no": "Nie",
     "unknown": "Nieznane",
-    "points": "pkt"
+    "points": "pkt",
+    "moduleRetry": "Użyj przycisku odświeżania, aby spróbować ponownie.", "skippedKeyHint": "dodaj {key} do pliku .env, aby włączyć ten moduł.", "skippedHint": "dodaj klucz do pliku .env, aby włączyć ten moduł.", "noSecurityFindings": "Brak problemów z bezpieczeństwem", "noDnsRecords": "Nie znaleziono rekordów DNS", "noThreats": "Nie wykryto zagrożeń"
   },
     "findings": {
       "title": "Wykryte zagrożenia",
@@ -440,7 +464,8 @@
       "title": "Wycieki Danych",
       "found": "Znalezione Wycieki",
       "breachedServices": "Skompromitowane serwisy",
-      "total": "Suma Wycieków"
+      "total": "Suma Wycieków",
+      "none": "Nie znaleziono wycieków"
     },
     "dorks": {
       "title": "Google Dorks"
@@ -504,7 +529,8 @@
     "emailsCopied": "E-maile skopiowane!",
     "filterPlatforms": "Filtruj platformy...",
     "searchGoogle": "Szukaj w Google",
-    "sendMessage": "Wyślij wiadomość"
+    "sendMessage": "Wyślij wiadomość",
+    "fields": {"copyIp": "Kopiuj IP", "copyTarget": "Kopiuj cel", "copyEmail": "Kopiuj e-mail", "copyDomain": "Kopiuj domenę", "copyDnsRecord": "Kopiuj rekord DNS", "copySubdomain": "Kopiuj subdomenę", "copyUsernameUrl": "Kopiuj URL", "copyShodanPort": "Kopiuj port", "copyPort": "Kopiuj port", "copyOnionUrl": "Kopiuj adres .onion", "copySummary": "Kopiuj podsumowanie", "company": "Firma", "location": "Lokalizacja", "blog": "Blog", "twitter": "Twitter", "publicRepos": "Publiczne repozytoria", "totalStars": "Wszystkie gwiazdki", "joined": "Dołączył(a)", "displayName": "Wyświetlana nazwa", "totalCompromised": "Łącznie skompromitowanych", "employees": "Pracownicy", "users": "Użytkownicy", "thirdParties": "Osoby trzecie", "passwordsAnalysed": "Przeanalizowane hasła", "tooWeak": "Zbyt słabe", "weak": "Słabe", "strong": "Silne", "recordsFound": "Znalezione rekordy", "corporateServices": "Usługi korporacyjne", "userServices": "Usługi użytkownika", "period": "Okres", "totalEvents": "Wszystkie zdarzenia", "infostealerEvents": "Zdarzenia infostealer", "dataBreachEvents": "Zdarzenia wycieku danych", "employeeEvents": "Zdarzenia pracowników", "clientEvents": "Zdarzenia klientów", "firstSeen": "Widziany po raz pierwszy", "lastSeen": "Widziany po raz ostatni"}
   },
   "watchlist": {
     "title": "Listy obserwowanych",
@@ -537,8 +563,23 @@
     "paused": "Wstrzymano",
     "failedToToggle": "Nie udało się zaktualizować listy"
   },
+  "compare": {
+    "title": "Porównanie skanów",
+    "scanA": "Skan A",
+    "scanB": "Skan B",
+    "field": "Pole",
+    "noDifferences": "Nie znaleziono różnic",
+    "back": "Wstecz",
+    "showUnchanged": "Pokaż niezmienione",
+    "added": "dodano",
+    "removed": "usunięto",
+    "changed": "zmieniono",
+    "unchanged": "bez zmian",
+    "failedToLoad": "Nie udało się załadować jednego lub obu skanów",
+    "scansNotFound": "Nie znaleziono skanów"
+  },
   "common": {
-  "copy": "Kopiuj",
+    "copy": "Kopiuj",
   "copied": "Skopiowano!",
   "copyFailed": "Kopiowanie nie powiodło się",
   "loading": "Ładowanie…",

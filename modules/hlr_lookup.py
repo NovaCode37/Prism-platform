@@ -1,3 +1,4 @@
+import os
 import requests
 import phonenumbers
 from phonenumbers import carrier, geocoder, timezone
@@ -6,6 +7,7 @@ import sys
 sys.path.append('..')
 from config import Colors, NUMVERIFY_API_KEY, USER_AGENT
 from modules import get_proxies
+from modules.module_status import annotate, OK, ERROR
 
 
 class HLRLookup:
@@ -45,7 +47,7 @@ class HLRLookup:
             region_code = phonenumbers.region_code_for_number(parsed)
             result["country_code"] = region_code
             result["region"] = geocoder.description_for_number(parsed, "en")
-                                                                                    
+
             from phonenumbers import PhoneMetadata
             _country_names = {
                 "US": "United States", "GB": "United Kingdom", "DE": "Germany",
@@ -84,11 +86,15 @@ class HLRLookup:
                     result.update(api_result)
 
         except phonenumbers.NumberParseException as e:
-            result["error"] = f"Parse error: {str(e)}"
+            return annotate(result, ERROR, f"Parse error: {str(e)}")
         except Exception as e:
-            result["error"] = str(e)
+            return annotate(result, ERROR, str(e))
 
-        return result
+        return annotate(result, OK)
+
+    @staticmethod
+    def _http_fallback_allowed() -> bool:
+        return os.getenv("NUMVERIFY_ALLOW_HTTP", "").strip().lower() in {"1", "true", "yes", "on"}
 
     def _numverify_lookup(self, phone: str) -> Optional[Dict]:
         params = {
@@ -96,34 +102,68 @@ class HLRLookup:
             "number": phone.replace("+", "").replace(" ", ""),
             "format": 1
         }
-        fallback = self.numverify_url.replace("https://", "http://", 1)
-        for url in (self.numverify_url, fallback):
+        urls = [self.numverify_url]
+        if self._http_fallback_allowed():
+            fallback = self.numverify_url.replace("https://", "http://", 1)
+            if fallback not in urls:
+                urls.append(fallback)
+
+        last_error = "request failed"
+        used_http = False
+        for url in urls:
+            transport = "http" if url.startswith("http://") else "https"
+            if transport == "http":
+                used_http = True
             try:
                 proxies = get_proxies()
                 response = requests.get(
                     url,
                     params=params,
                     timeout=10,
-                    proxies=proxies,  
+                    proxies=proxies,
                 )
-                if response.status_code != 200:
-                    return None
+            except requests.Timeout:
+                last_error = "timeout"
+                continue
+            except requests.RequestException as exc:
+                last_error = type(exc).__name__
+                continue
+            if response.status_code != 200:
+                last_error = f"HTTP {response.status_code}"
+                continue
+            try:
                 data = response.json()
-                err = data.get("error") or {}
-                if isinstance(err, dict) and err.get("code") == 105:
-                    continue
-                if data.get("valid"):
-                    return {
-                        "country_code": data.get("country_code"),
-                        "country_name": data.get("country_name"),
-                        "location": data.get("location"),
-                        "carrier": data.get("carrier") or None,
-                        "line_type": data.get("line_type")
-                    }
-            except Exception:
-                pass
-            return None
-        return None
+            except ValueError:
+                last_error = "invalid JSON"
+                continue
+            err = data.get("error") or {}
+            if isinstance(err, dict) and err.get("code") == 105:
+                last_error = "HTTPS not available on this plan"
+                continue
+            if isinstance(err, dict) and err:
+                info = err.get("info") or err.get("type") or err.get("code") or "request failed"
+                return self._numverify_failure(str(info), used_http)
+            if data.get("valid"):
+                result = {
+                    "country_code": data.get("country_code"),
+                    "country_name": data.get("country_name"),
+                    "location": data.get("location"),
+                    "carrier": data.get("carrier") or None,
+                    "line_type": data.get("line_type"),
+                }
+                if used_http:
+                    result["transport"] = "http"
+                return result
+            last_error = "number reported invalid"
+            return self._numverify_failure(last_error, used_http)
+        return self._numverify_failure(last_error, used_http)
+
+    @staticmethod
+    def _numverify_failure(reason: str, used_http: bool) -> Dict[str, Any]:
+        result: Dict[str, Any] = {"numverify_error": reason}
+        if used_http:
+            result["transport"] = "http"
+        return result
 
     def print_result(self, result: Dict):
         print(f"\n{Colors.CYAN}{'='*50}{Colors.RESET}")
@@ -134,7 +174,7 @@ class HLRLookup:
             print(f"{Colors.RED}Error: {result['error']}{Colors.RESET}")
             return
 
-        status = f"{Colors.GREEN}✓ Valid{Colors.RESET}" if result["valid"] else f"{Colors.RED}✗ Invalid{Colors.RESET}"
+        status = f"{Colors.GREEN}Valid{Colors.RESET}" if result["valid"] else f"{Colors.RED}Invalid{Colors.RESET}"
 
         print(f"{Colors.YELLOW}Phone:{Colors.RESET} {result.get('formatted', result['phone'])}")
         print(f"{Colors.YELLOW}Status:{Colors.RESET} {status}")
@@ -154,6 +194,7 @@ class HLRLookup:
             "carrier_confirmed": None,
             "comments": [],
             "sources": [],
+            "sources_failed": [],
             "error": None,
         }
 
@@ -165,7 +206,7 @@ class HLRLookup:
                 f"https://api.numlookupapi.com/v1/validate/{clean}",
                 headers={"User-Agent": USER_AGENT},
                 timeout=10,
-                proxies=proxies,  
+                proxies=proxies,
             )
             if r.status_code == 200:
                 data = r.json()
@@ -174,8 +215,10 @@ class HLRLookup:
                 if data.get("carrier"):
                     result["carrier_confirmed"] = data["carrier"]
                 result["sources"].append("numlookupapi.com")
-        except Exception:
-            pass
+            else:
+                result["sources_failed"].append({"source": "numlookupapi.com", "reason": f"HTTP {r.status_code}"})
+        except Exception as e:
+            result["sources_failed"].append({"source": "numlookupapi.com", "reason": type(e).__name__})
 
         is_ru = clean.startswith("7") or clean.startswith("89") or clean.startswith("87")
         if is_ru:
@@ -197,7 +240,7 @@ class HLRLookup:
                         site_url,
                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
                         timeout=8,
-                        proxies=proxies,  
+                        proxies=proxies,
                     )
                     if r.status_code == 200:
                         text = r.text
@@ -217,8 +260,13 @@ class HLRLookup:
                             if c and c not in result["comments"]:
                                 result["comments"].append(c)
                         result["sources"].append(site_name)
-                except Exception:
-                    pass
+                    else:
+                        result["sources_failed"].append({"source": site_name, "reason": f"HTTP {r.status_code}"})
+                except Exception as e:
+                    result["sources_failed"].append({"source": site_name, "reason": type(e).__name__})
+
+        if result["sources_failed"] and not result["sources"]:
+            annotate(result, ERROR, "All reverse lookup sources failed")
 
         return result
 

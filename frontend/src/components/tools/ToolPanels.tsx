@@ -83,7 +83,18 @@ function CryptoPanel() {
             <Row label={t('toolPanels.crypto.type')} value={result.type} />
             <Row label={t('toolPanels.crypto.address')} value={result.address} />
             <Row label={t('toolPanels.crypto.balance')} value={result.balance} />
-            <Row label={t('toolPanels.crypto.usd')} value={result.balance_usd} />
+            {!result.balance_usd && result.price_unavailable ? (
+              <div className="flex gap-3 text-[12px] py-1 border-b border-border-1 last:border-0">
+                <span className="text-text-3 w-36 shrink-0 truncate" title={t('toolPanels.crypto.usd')}>
+                  {t('toolPanels.crypto.usd')}
+                </span>
+                <span className="text-text-3 break-all">
+                  {t('toolPanels.crypto.priceUnavailable')}: {result.price_unavailable}
+                </span>
+              </div>
+            ) : (
+              <Row label={t('toolPanels.crypto.usd')} value={result.balance_usd} />
+            )}
             <Row label={t('toolPanels.crypto.totalReceived')} value={result.total_received} />
             <Row label={t('toolPanels.crypto.totalSent')} value={result.total_sent} />
             <Row label={t('toolPanels.crypto.transactions')} value={result.tx_count} />
@@ -162,6 +173,8 @@ function QrPanel() {
         <Card>
           {result.error ? (
             <ErrorCard label={t('toolPanels.error')} message={result.error} />
+          ) : !result.decoded ? (
+            <p className="text-[12px] text-text-3">{result.status_reason}</p>
           ) : (
             <div>
               <Row label={t('toolPanels.qr.type')} value={result.type} />
@@ -539,7 +552,7 @@ function HeadersPanel() {
           </Card>
           {result.origin_ip && (
             <Card title={t('toolPanels.headers.origin')}>
-              <Row label="IP" value={result.origin_ip} />
+              <Row label={t('toolPanels.headers.ip')} value={result.origin_ip} />
               <Row label={t('toolPanels.headers.rdns')} value={result.origin_rdns} />
               {result.origin_geo && (
                 <>
@@ -679,7 +692,7 @@ function SubnetPanel() {
             )}
             {errors.prefix && <span className="text-[11px] text-red">{errors.prefix}</span>}
           </div>
-          <RunBtn loading={false} label="Calculate" onClick={run} />
+          <RunBtn loading={false} label={t('toolPanels.subnet.calculate')} onClick={run} />
         </div>
 
         {prefixMode === 'cidr' && (
@@ -699,15 +712,15 @@ function SubnetPanel() {
 
       {result && (
         <Card>
-          <Row label="Network Address" value={`${result.networkAddress}/${result.cidr}`} />
-          <Row label="Subnet Mask" value={result.subnetMask} />
-          <Row label="Wildcard Mask" value={result.wildcardMask} />
-          <Row label="Broadcast Address" value={result.broadcastAddress} />
-          <Row label="First Usable IP" value={result.firstUsable} />
-          <Row label="Last Usable IP" value={result.lastUsable} />
-          <Row label="Usable Hosts" value={result.usableHosts.toLocaleString()} />
-          <Row label="Total Addresses" value={result.totalHosts.toLocaleString()} />
-          <Row label="IP Type" value={result.ipType} />
+          <Row label={t('toolPanels.subnet.networkAddress')} value={`${result.networkAddress}/${result.cidr}`} />
+          <Row label={t('toolPanels.subnet.subnetMask')} value={result.subnetMask} />
+          <Row label={t('toolPanels.subnet.wildcardMask')} value={result.wildcardMask} />
+          <Row label={t('toolPanels.subnet.broadcastAddress')} value={result.broadcastAddress} />
+          <Row label={t('toolPanels.subnet.firstUsableIp')} value={result.firstUsable} />
+          <Row label={t('toolPanels.subnet.lastUsableIp')} value={result.lastUsable} />
+          <Row label={t('toolPanels.subnet.usableHosts')} value={result.usableHosts.toLocaleString()} />
+          <Row label={t('toolPanels.subnet.totalAddresses')} value={result.totalHosts.toLocaleString()} />
+          <Row label={t('toolPanels.subnet.ipType')} value={result.ipType} />
         </Card>
       )}
     </div>

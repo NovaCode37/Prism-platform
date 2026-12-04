@@ -26,7 +26,11 @@
     "starOnGithub": "Star on GitHub",
     "toggleMenu": "切换菜单",
     "toggleLanguage": "切换语言",
-    "githubRepository": "GitHub 仓库"
+    "githubRepository": "GitHub 仓库",
+    "watch": "监控",
+    "extension": "扩展",
+    "report": "反馈",
+    "star": "标星"
   },
   "sidebar": {
     "target": "目标",
@@ -141,6 +145,7 @@
       "totalSent": "总发送",
       "transactions": "交易数",
       "openExplorer": "打开区块浏览器",
+      "priceUnavailable": "价格不可用",
       "notFound": "未找到"
     },
     "qr": {
@@ -198,6 +203,7 @@
       "dmarc": "DMARC",
       "origin": "来源",
       "rdns": "rDNS",
+      "ip": "IP",
       "city": "城市",
       "country": "国家",
       "org": "组织",
@@ -218,6 +224,18 @@
       "decode": "解码",
       "output": "输出",
       "invalid": "所选模式的输入无效。"
+    },
+    "subnet": {
+      "calculate": "计算",
+      "networkAddress": "网络地址",
+      "subnetMask": "子网掩码",
+      "wildcardMask": "通配符掩码",
+      "broadcastAddress": "广播地址",
+      "firstUsableIp": "第一个可用 IP",
+      "lastUsableIp": "最后一个可用 IP",
+      "usableHosts": "可用主机数",
+      "totalAddresses": "地址总数",
+      "ipType": "IP 类型"
     },
     "jwt": {
       "title": "JWT 解码器",
@@ -247,6 +265,11 @@
     "mdReport": "下载 Markdown",
     "copyCurl": "复制为 cURL",
     "scanAnother": "扫描其他目标",
+    "github": {
+      "repositoriesScanned": "已扫描仓库",
+      "notChecked": "未检查",
+      "commitEmailsNotChecked": "未检查提交邮箱"
+    },
     "tabs": {
       "rdap": "RDAP",
       "github": "GitHub",
@@ -279,7 +302,7 @@
       "infrastructure": { "label": "基础设施", "tooltip": "暴露的服务、开放端口、薄弱的 DNS/WHOIS 卫生、威胁情报命中。" },
       "web_security": { "label": "Web 安全", "tooltip": "TLS、安全头、证书透明度、归档的敏感路径。" }
     },
-    "common": { "yes": "是", "no": "否", "unknown": "未知", "points": "分" },
+    "common": { "yes": "是", "no": "否", "unknown": "未知", "points": "分", "moduleRetry": "点击刷新按钮重试。", "skippedKeyHint": "将 {key} 添加到 .env 以启用此模块。", "skippedHint": "将密钥添加到 .env 以启用此模块。", "noSecurityFindings": "未发现安全问题", "noDnsRecords": "未找到 DNS 记录", "noThreats": "未检测到威胁" },
     "findings": { "title": "安全发现", "none": "无安全发现" },
     "whois": { "title": "WHOIS 注册信息", "registrar": "注册商", "organization": "组织", "country": "国家", "created": "创建时间", "expires": "到期时间", "emails": "邮箱", "nameServers": "域名服务器" },
     "dns": { "title": "DNS 记录" },
@@ -293,7 +316,7 @@
     "wayback": { "title": "Wayback Machine", "summaryFmt": "{n} 个快照 · 最早：{first} · 最近：{last}", "recent": "最近快照", "sensitive": "归档中的敏感链接" },
     "emailrep": { "title": "邮箱信誉", "reputation": "信誉", "suspicious": "可疑", "validMx": "有效 MX", "deliverable": "可投递", "spf": "SPF", "dmarc": "DMARC", "domainRep": "域名信誉", "mxRecords": "MX 记录", "disposableWarn": "⚠ 检测到一次性邮箱", "spoofableWarn": "⚠ 域名可被伪造（缺少 SPF/DMARC）", "freeProvider": "免费邮箱服务商" },
     "smtp": { "title": "SMTP 验证", "exists": "存在", "connect": "SMTP 连接", "catchAllWarn": "⚠ 全收服务器（接受任意地址）", "details": "详情" },
-    "breaches": { "title": "泄露检查", "found": "发现泄露", "breachedServices": "被泄露的服务", "total": "泄露总数" },
+    "breaches": { "title": "泄露检查", "found": "发现泄露", "breachedServices": "被泄露的服务", "total": "泄露总数", "none": "未发现泄露" },
     "dorks": { "title": "Google Dorks" },
     "phone": { "title": "电话情报", "valid": "有效", "country": "国家", "countryCode": "国家代码", "region": "地区", "carrier": "运营商", "lineType": "线路类型", "timezones": "时区", "ownerName": "机主姓名", "address": "地址" },
     "telegram": { "title": "Telegram 资料", "found": "已找到", "username": "用户名", "name": "名称", "bio": "简介", "type": "类型", "followers": "关注者" },
@@ -307,7 +330,8 @@
     "emailsCopied": "邮箱已复制！",
     "filterPlatforms": "筛选平台...",
     "searchGoogle": "在 Google 上搜索",
-    "sendMessage": "发送消息"
+    "sendMessage": "发送消息",
+    "fields": {"copyIp": "复制 IP", "copyTarget": "复制目标", "copyEmail": "复制邮箱", "copyDomain": "复制域名", "copyDnsRecord": "复制 DNS 记录", "copySubdomain": "复制子域名", "copyUsernameUrl": "复制 URL", "copyShodanPort": "复制端口", "copyPort": "复制端口", "copyOnionUrl": "复制 .onion 地址", "copySummary": "复制摘要", "company": "公司", "location": "位置", "blog": "博客", "twitter": "推特", "publicRepos": "公开仓库", "totalStars": "总星标", "joined": "加入时间", "displayName": "显示名称", "totalCompromised": "总泄露", "employees": "员工", "users": "用户", "thirdParties": "第三方", "passwordsAnalysed": "分析的密码", "tooWeak": "太弱", "weak": "弱", "strong": "强", "recordsFound": "找到的记录", "corporateServices": "企业服务", "userServices": "用户服务", "period": "期间", "totalEvents": "总事件", "infostealerEvents": "信息窃取事件", "dataBreachEvents": "数据泄露事件", "employeeEvents": "员工事件", "clientEvents": "客户事件", "firstSeen": "首次发现", "lastSeen": "最后发现"}
   },
   "watchlist": {
     "title": "监视列表",
@@ -339,6 +363,21 @@
     "resume": "恢复监视列表",
     "paused": "已暂停",
     "failedToToggle": "更新监视列表失败"
+  },
+  "compare": {
+    "title": "扫描对比",
+    "scanA": "扫描 A",
+    "scanB": "扫描 B",
+    "field": "字段",
+    "noDifferences": "未发现差异",
+    "back": "返回",
+    "showUnchanged": "显示未更改",
+    "added": "新增",
+    "removed": "删除",
+    "changed": "变更",
+    "unchanged": "未更改",
+    "failedToLoad": "加载一个或两个扫描失败",
+    "scansNotFound": "未找到扫描"
   },
   "common": {
     "copy": "复制",
