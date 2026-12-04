@@ -1,15 +1,12 @@
 import dns.resolver
 import requests
 import socket
-import os
 from typing import Dict, Any, List, Optional
 import sys
 sys.path.append('..')
 from config import Colors
 from modules import get_proxies
-from modules.module_status import annotate, OK, SKIPPED, RATE_LIMITED, ERROR
-
-HUNTER_API_KEY = os.getenv("HUNTER_API_KEY", "").strip()
+from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
 
 class _ProviderRateLimitError(Exception):
@@ -111,9 +108,6 @@ class EmailRepLookup:
             "days_since_domain_creation": None,
             "error": None,
         }
-
-        if not HUNTER_API_KEY:
-            return annotate(result, SKIPPED, "No API key configured (HUNTER_API_KEY)")
 
         try:
             domain = email.split("@")[-1].lower()

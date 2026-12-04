@@ -8,11 +8,6 @@ import asyncio
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 class TestEmailRepLookup:
-    @pytest.fixture(autouse=True)
-    def _set_hunter_key(self, monkeypatch):
-        import modules.hunter as hunter_module
-        monkeypatch.setattr(hunter_module, "HUNTER_API_KEY", "test-key", raising=False)
-
     def test_lookup_high_reputation(self, monkeypatch):
         import dns.resolver
         import requests
@@ -68,23 +63,6 @@ class TestEmailRepLookup:
         assert result["domain_reputation"] == "high"
         assert result["status"] == ERROR
         assert result["error"] == "mocked"
-
-    def test_lookup_without_api_key_is_skipped(self, monkeypatch):
-        import modules.hunter as hunter_module
-        from modules.module_status import SKIPPED
-
-        monkeypatch.setattr(hunter_module, "HUNTER_API_KEY", "")
-        monkeypatch.setattr(
-            hunter_module.EmailRepLookup,
-            "_check_mx",
-            lambda *args: (_ for _ in ()).throw(AssertionError("lookup must be skipped")),
-        )
-
-        result = hunter_module.EmailRepLookup().lookup("x@example.com")
-
-        assert result["status"] == SKIPPED
-        assert result["error"] is None
-        assert "HUNTER_API_KEY" in result["status_reason"]
 
     def test_lookup_failure_is_error(self, monkeypatch):
         from modules.hunter import EmailRepLookup

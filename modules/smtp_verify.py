@@ -30,8 +30,6 @@ class SMTPVerifier:
             return [mx[1] for mx in mx_records]
         except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
             return []
-        except Exception:
-            raise
 
     def verify_email(self, email: str) -> Dict[str, Any]:
         result = {
