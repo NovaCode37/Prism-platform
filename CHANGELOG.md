@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.13.1] — 2026-12-05
+
+### Fixed
+- **Crypto and email lookups report provider failures.** A throttled source reports `rate_limited`, a failed request reports `error`, and partial data is kept. SMTP refusals and domains without mail servers remain normal answers. Email reputation checks do not require a Hunter API key (#470, #472).
+- **Cache filenames use SHA-256.** Module and geocode cache keys keep the existing filename shape with a 32-character digest. Old cache entries are not reused; the next lookup rebuilds them. The HIBP password-range lookup keeps its required SHA-1, marked `usedforsecurity=False` (#388, #534).
+- **Certificate transparency and Wayback share one HTTP failure helper**, with tests for 429, 503 and 500 responses (#485, #486).
+- **The README version badge is checked against the code.** `npm run test:version` now catches a stale badge, and the documentation names the Next.js version the frontend uses (#558).
+
+### Tests
+- The six scan-result endpoints are covered for successful responses, malformed and unknown ids, and attempts to read another user's scan. Both graph export formats and unsupported formats are checked too (#446, #554).
+
+---
+
 ## [2.13.0] — 2026-10-14
 
 Again almost entirely contributor work from Hacktoberfest. Names are on the pull requests.

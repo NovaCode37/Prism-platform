@@ -9,7 +9,7 @@ and how to extend it with new modules.
 
 ```
                 ┌────────────────────────────────────────┐
-                │         Frontend (Next.js 14)          │
+                │         Frontend (Next.js 16)          │
                 │  React · TypeScript · Tailwind · i18n  │
                 └───────────────┬────────────────────────┘
                                 │  HTTPS / WS
