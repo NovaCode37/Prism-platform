@@ -17,6 +17,14 @@ if (!match) {
 const pyVersion = match[1];
 
 const failures = [];
+const readme = readFileSync(join(repo, 'README.md'), 'utf8');
+const badgeVersion = readme.match(/img\.shields\.io\/badge\/version-(\d+\.\d+\.\d+)-/);
+if (!badgeVersion) {
+  failures.push('could not find the version badge in README.md');
+} else if (badgeVersion[1] !== pkgVersion) {
+  failures.push(`README.md badge is ${badgeVersion[1]} but package.json is ${pkgVersion}`);
+}
+
 if (pkgVersion !== pyVersion) {
   failures.push(`package.json is ${pkgVersion} but config.py PRISM_VERSION is ${pyVersion}`);
 }
