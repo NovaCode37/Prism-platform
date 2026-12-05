@@ -123,6 +123,7 @@ def annotate(result: Dict[str, Any], status: str, reason: Optional[str] = None) 
         result["error"] = None
     return result
 
+
 def annotate_http_failure(result: Dict[str, Any], source: str, status_code: int) -> Dict[str, Any]:
     if status_code in (429, 503):
         return annotate(

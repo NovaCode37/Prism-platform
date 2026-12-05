@@ -5,7 +5,7 @@ import sys
 sys.path.append('..')
 from config import Colors
 from modules import get_proxies, get_with_retry
-from modules.module_status import annotate, OK, RATE_LIMITED, ERROR, annotateannotate_http_failure
+from modules.module_status import annotate, OK, ERROR, annotate_http_failure
 
 
 class WaybackMachine:
