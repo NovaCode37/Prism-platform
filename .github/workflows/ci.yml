@@ -98,6 +98,7 @@ jobs:
           npm run test:version
           npm run test:risk-levels
           npm run test:scan-diff
+          npm run test:get-scan
 
       - name: Build
         run: npm run build

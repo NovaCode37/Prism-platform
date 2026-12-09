@@ -44,8 +44,7 @@ export async function startScan(target: string, scan_type: ScanType, modules: st
 }
 
 export async function getScan(id: string): Promise<ScanMeta & { results: ScanResults }> {
-  const r = await fetch(apiUrl(`/api/scan/${id}`), { headers: authHeaders() });
-  return r.json();
+  return get(`/api/scan/${id}`);
 }
 
 export async function scanUrl(url: string): Promise<UrlScanResult> {
@@ -174,7 +173,10 @@ async function get<T>(path: string): Promise<T> {
   const text = await r.text();
   if (!r.ok) {
     let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
+    try {
+      const body = JSON.parse(text);
+      detail = body?.detail ?? body?.error ?? detail;
+    } catch {}
     throw new Error(`HTTP ${r.status}: ${detail}`);
   }
   try {
