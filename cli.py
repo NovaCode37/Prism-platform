@@ -33,6 +33,7 @@ MODULES_BY_TARGET_TYPE: Dict[str, tuple[str, ...]] = {
         "censys",
         "hudsonrock",
         "lunar",
+        "darkeye",
     ),
     "ip": (
         "geoip",
@@ -46,6 +47,7 @@ MODULES_BY_TARGET_TYPE: Dict[str, tuple[str, ...]] = {
         "leaks",
         "emailrep",
         "hudsonrock",
+        "darkeye",
     ),
     "phone": (
         "hlr",
@@ -70,6 +72,7 @@ REQUIRED_ENV: Dict[str, tuple[str, ...]] = {
     "censys": ("CENSYS_PAT", "CENSYS_API_KEY"),
     "hudsonrock": ("HUDSONROCK_ENABLED",),
     "lunar": ("LUNAR_ENABLED",),
+    "darkeye": ("DARKEYE_HIBR_API_KEY", "DARKEYE_BREACHHOUSE_API_KEY"),
 }
 
 OPTIONAL_ENV: Dict[str, tuple[str, ...]] = {
@@ -288,6 +291,11 @@ async def run_scan(
             from modules.lunar import LunarLookup
             results["lunar"] = await _invoke(LunarLookup().search_domain, target)
 
+        if want("darkeye") and scan_type == "domain":
+            _log("Running darkeye ...")
+            from modules.darkeye import DarkEyeLookup
+            results["darkeye"] = await _invoke(DarkEyeLookup().search_domain, target)
+
     elif scan_type == "email":
         if want("smtp"):
             _log("Running smtp ...")
@@ -308,6 +316,11 @@ async def run_scan(
             _log("Running hudsonrock ...")
             from modules.hudsonrock import HudsonRockLookup
             results["hudsonrock"] = await _invoke(HudsonRockLookup().search_email, target)
+
+        if want("darkeye"):
+            _log("Running darkeye ...")
+            from modules.darkeye import DarkEyeLookup
+            results["darkeye"] = await _invoke(DarkEyeLookup().search_email, target)
 
     elif scan_type == "phone":
         if want("hlr"):
