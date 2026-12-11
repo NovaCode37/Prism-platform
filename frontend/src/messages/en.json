@@ -268,7 +268,8 @@
     "github": {
       "repositoriesScanned": "Repositories scanned",
       "notChecked": "not checked",
-      "commitEmailsNotChecked": "Commit emails were not checked"
+      "commitEmailsNotChecked": "Commit emails were not checked",
+      "userNotFound": "No GitHub user with this name"
     },
     "tabs": {
       "rdap": "RDAP",
