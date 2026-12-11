@@ -268,7 +268,8 @@
     "github": {
       "repositoriesScanned": "Taranan depolar",
       "notChecked": "kontrol edilmedi",
-      "commitEmailsNotChecked": "Commit e-postaları kontrol edilmedi"
+      "commitEmailsNotChecked": "Commit e-postaları kontrol edilmedi",
+      "userNotFound": "Bu ada sahip bir GitHub kullanıcısı yok"
     },
     "tabs": {
       "rdap": "RDAP",

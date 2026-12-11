@@ -268,7 +268,8 @@
     "github": {
       "repositoriesScanned": "Просмотрено репозиториев",
       "notChecked": "не проверено",
-      "commitEmailsNotChecked": "Электронные адреса коммитов не проверялись"
+      "commitEmailsNotChecked": "Электронные адреса коммитов не проверялись",
+      "userNotFound": "Пользователь GitHub с таким именем не найден"
     },
     "tabs": {
       "rdap": "RDAP",
