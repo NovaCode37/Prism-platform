@@ -15,7 +15,8 @@
     "test:version": "node scripts/test-version-sync.mjs",
     "test:risk-levels": "node scripts/test-risk-levels.mjs",
     "test:scan-diff": "node scripts/test-scan-diff.mjs",
-    "test:get-scan": "node scripts/test-get-scan.mjs"
+    "test:get-scan": "node scripts/test-get-scan.mjs",
+    "test:components": "vitest run"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -26,14 +27,17 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^26",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.3.8",
+    "jsdom": "^27.4.0",
     "postcss": "^8",
     "tailwindcss": "^3.4.0",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.12"
   }
 }

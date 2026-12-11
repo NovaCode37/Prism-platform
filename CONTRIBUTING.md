@@ -46,6 +46,8 @@ npm run dev
 
 Open http://localhost:3000. It proxies API requests to `localhost:8080`.
 
+Run `npm run test:components` from `frontend/` for the offline React component tests. They use Vitest and React Testing Library with jsdom, alongside the existing plain Node test scripts. Add component tests as `src/**/*.test.tsx`; shared DOM cleanup is in `src/test/setup.ts`. CI runs the same command.
+
 ## Project Structure
 
 - `modules/`: OSINT scan modules (each module is a standalone class)
