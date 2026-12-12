@@ -456,6 +456,7 @@ const TABS = [
   { id: 'gravatar', label: 'Gravatar', icon: UserCircle },
   { id: 'hudsonrock', label: 'Infostealers', icon: ShieldAlert },
   { id: 'lunar', label: 'Exposure', icon: TrendingUp },
+  { id: 'darkeye', label: 'DarkEye', icon: ShieldAlert },
   { id: 'dorks', label: 'Dorks', icon: Zap },
   { id: 'phone', label: 'Phone', icon: Phone },
   { id: 'telegram', label: 'Telegram', icon: MessageCircle },
@@ -854,6 +855,7 @@ export function ScanResults({ scan, onHome }: Props) {
     if (t.id === 'gravatar') return r.gravatar && modStatus(r.gravatar) === 'ok';
     if (t.id === 'hudsonrock') return r.hudsonrock && modStatus(r.hudsonrock) === 'ok';
     if (t.id === 'lunar') return r.lunar && modStatus(r.lunar) === 'ok';
+    if (t.id === 'darkeye') return r.darkeye && modStatus(r.darkeye) === 'ok';
     if (t.id === 'dorks') return r.dorks?.length;
     if (t.id === 'phone') return r.phone;
     if (t.id === 'telegram') return r.telegram;
@@ -1734,6 +1736,53 @@ export function ScanResults({ scan, onHome }: Props) {
                       <div key={entry.country} className="dt-row">
                         <span className="dt-label">{entry.country}</span>
                         <span>{entry.events}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </KeyModuleCard>
+        )}
+
+        {tab === 'darkeye' && (
+          <KeyModuleCard
+            title={i18n('results.tabs.darkeye')}
+            mod={r.darkeye}
+            onRefresh={() => refreshModule('darkeye')}
+            refreshing={isRefreshing('darkeye')}
+          >
+            <div className="space-y-3">
+              <div className="text-[11px] text-text-3 leading-relaxed pb-2 border-b border-border-1">
+                {"Listings that mention this target on ransomware leak sites and in breach, lead-list and stealer data. Queries are sent to DarkEye: HaveIBeenRansom and Breach House, for each product that has an API key."}
+              </div>
+
+              <div className="space-y-1.5">
+                <DtRow label={i18n('results.fields.recordsFound')} value={r.darkeye?.total} />
+                {r.darkeye?.products?.map(entry => (
+                  <DtRow
+                    key={entry.product}
+                    label={entry.product}
+                    value={entry.error || (entry.truncated ? `${entry.status}, more results available` : entry.status)}
+                  />
+                ))}
+              </div>
+
+              {(r.darkeye?.records?.length ?? 0) > 0 && (
+                <div>
+                  <div className="text-[11px] font-semibold text-text-3 uppercase tracking-wider mb-1.5">
+                    Records
+                  </div>
+                  <div className="space-y-1.5">
+                    {r.darkeye?.records?.map((entry, i) => (
+                      <div key={`${entry.product}-${entry.category}-${entry.id ?? i}`} className="dt-row">
+                        <span className="dt-label break-all">{entry.title || entry.website || entry.id}</span>
+                        <div className="flex flex-wrap gap-1 justify-end">
+                          <span className="tag">{entry.product}</span>
+                          <span className="tag tag-red">{entry.category}</span>
+                          {entry.group && <span className="tag">{entry.group}</span>}
+                          {entry.discovered && <span className="tag">{entry.discovered.slice(0, 10)}</span>}
+                        </div>
                       </div>
                     ))}
                   </div>

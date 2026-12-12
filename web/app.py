@@ -596,6 +596,12 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                     scan_id, "lunar", LunarLookup().search_domain, target
                 )
 
+            if want("darkeye") and scan_type == "domain":
+                from modules.darkeye import DarkEyeLookup
+                results["darkeye"] = await _run_module(
+                    scan_id, "darkeye", DarkEyeLookup().search_domain, target
+                )
+
         elif scan_type == "email":
             if want("smtp"):
                 from modules.smtp_verify import SMTPVerifier
@@ -623,6 +629,12 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                 from modules.hudsonrock import HudsonRockLookup
                 results["hudsonrock"] = await _run_module(
                     scan_id, "hudsonrock", HudsonRockLookup().search_email, target
+                )
+
+            if want("darkeye"):
+                from modules.darkeye import DarkEyeLookup
+                results["darkeye"] = await _run_module(
+                    scan_id, "darkeye", DarkEyeLookup().search_email, target
                 )
 
         elif scan_type == "phone":
