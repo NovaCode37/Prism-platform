@@ -469,6 +469,11 @@
       "total": "Suma Wycieków",
       "none": "Nie znaleziono wycieków"
     },
+    "darkeye": {
+      "description": "Wpisy wspominające ten cel na stronach wycieków ransomware oraz w danych z wycieków, list leadów i stealerów. Zapytania trafiają do DarkEye: HaveIBeenRansom i Breach House, dla każdego produktu z kluczem API.",
+      "records": "Rekordy",
+      "moreResultsFmt": "{status}, dostępne są kolejne wyniki"
+    },
     "dorks": {
       "title": "Google Dorks"
     },

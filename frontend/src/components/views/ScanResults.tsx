@@ -1754,7 +1754,7 @@ export function ScanResults({ scan, onHome }: Props) {
           >
             <div className="space-y-3">
               <div className="text-[11px] text-text-3 leading-relaxed pb-2 border-b border-border-1">
-                {"Listings that mention this target on ransomware leak sites and in breach, lead-list and stealer data. Queries are sent to DarkEye: HaveIBeenRansom and Breach House, for each product that has an API key."}
+                {i18n('results.darkeye.description')}
               </div>
 
               <div className="space-y-1.5">
@@ -1763,7 +1763,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   <DtRow
                     key={entry.product}
                     label={entry.product}
-                    value={entry.error || (entry.truncated ? `${entry.status}, more results available` : entry.status)}
+                    value={entry.error || (entry.truncated ? i18n('results.darkeye.moreResultsFmt').replace('{status}', entry.status) : entry.status)}
                   />
                 ))}
               </div>
@@ -1771,7 +1771,7 @@ export function ScanResults({ scan, onHome }: Props) {
               {(r.darkeye?.records?.length ?? 0) > 0 && (
                 <div>
                   <div className="text-[11px] font-semibold text-text-3 uppercase tracking-wider mb-1.5">
-                    Records
+                    {i18n('results.darkeye.records')}
                   </div>
                   <div className="space-y-1.5">
                     {r.darkeye?.records?.map((entry, i) => (

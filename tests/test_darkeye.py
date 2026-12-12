@@ -170,6 +170,25 @@ def test_one_product_failing_keeps_the_other(keys):
     assert all(r["product"] == "Breach House" for r in result["records"])
 
 
+@pytest.mark.parametrize("pagination", [["bad"], "bad", 1, True])
+def test_malformed_hibr_pagination_keeps_breach_house(keys, pagination):
+    routes = {
+        "ransomware": FakeResponse(payload={"results": [], "pagination": pagination}),
+        "breach": FakeResponse(payload=HIBR_BREACH),
+        "breach_house": FakeResponse(payload=BREACH_HOUSE),
+    }
+    with patch("modules.darkeye.get_with_retry", side_effect=respond(routes)):
+        result = DarkEyeLookup().search_domain("example.com")
+
+    assert result["status"] == "ok"
+    products = {p["product"]: p for p in result["products"]}
+    assert products["HaveIBeenRansom"]["status"] == "error"
+    assert "pagination" in products["HaveIBeenRansom"]["error"]
+    assert products["Breach House"]["status"] == "ok"
+    assert result["records"]
+    assert all(r["product"] == "Breach House" for r in result["records"])
+
+
 def test_rate_limited_when_every_product_is(keys):
     with patch("modules.darkeye.get_with_retry", return_value=FakeResponse(status_code=429)):
         result = DarkEyeLookup().search_domain("example.com")

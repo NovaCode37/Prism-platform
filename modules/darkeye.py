@@ -121,7 +121,12 @@ class DarkEyeLookup:
                     if record["id"] is not None:
                         seen.add(record["id"])
                     records.append(record)
-                if not (data.get("pagination") or {}).get("has_next"):
+                pagination = data.get("pagination")
+                if pagination is None:
+                    break
+                if not isinstance(pagination, dict):
+                    raise DarkEyeError(ERROR, f"{HIBR_PRODUCT} returned an unexpected pagination value")
+                if not pagination.get("has_next"):
                     break
             else:
                 truncated = True
