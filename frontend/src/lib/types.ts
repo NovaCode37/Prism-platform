@@ -230,6 +230,28 @@ export interface LunarData extends ModuleStatusFields {
   error?: string;
 }
 
+export interface DarkEyeRecord {
+  product: 'HaveIBeenRansom' | 'Breach House';
+  category: 'ransomware' | 'breach' | 'leads' | 'stealer';
+  id?: string | null;
+  title?: string | null;
+  website?: string | null;
+  group?: string | null;
+  country?: string | null;
+  discovered?: string | null;
+  post_url?: string | null;
+  identities_found?: number | null;
+}
+
+export interface DarkEyeData extends ModuleStatusFields {
+  target?: string;
+  target_type?: 'domain' | 'email';
+  total?: number;
+  records?: DarkEyeRecord[];
+  products?: { product: string; status: ModuleStatus; truncated?: boolean; error?: string | null }[];
+  error?: string | null;
+}
+
 export interface GravatarData extends ModuleStatusFields {
   avatar_url?: string;
   display_name?: string;
@@ -295,6 +317,7 @@ export interface ScanResults {
   gravatar?: GravatarData;
   hudsonrock?: HudsonRockData;
   lunar?: LunarData;
+  darkeye?: DarkEyeData;
   website?: Record<string, unknown>;
   dorks?: string[];
   censys?: CensysData;

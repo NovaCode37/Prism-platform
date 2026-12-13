@@ -177,6 +177,8 @@ prism.example.com {
 | `VIRUSTOTAL_API_KEY` | Scans file hashes and URLs for malware            | No   | VirusTotal API Dashboard        |
 | `ABUSEIPDB_API_KEY`  |Checks if an IP address has been reported for malicious activity | No | AbuseIPDB Dashboard  |
 | `SHODAN_API_KEY`     |Searches for internet-connected devices and open ports | No | Shodan Developer Dashboard     |
+| `DARKEYE_HIBR_API_KEY` | DarkEye module: searches an email or domain in HaveIBeenRansom's ransomware and breach listings | No | HaveIBeenRansom account (API docs: haveibeenransom.com/howapi) |
+| `DARKEYE_BREACHHOUSE_API_KEY` | DarkEye module: searches an email or domain in Breach House's ransomware, breach, lead-list and stealer records. Either DarkEye key enables the module | No | Breach House account (API docs: breach.house/docs) |
 | `TELEGRAM_BOT_TOKEN` | Sends automated scan alerts and reports directly to a Telegram channel | No | Telegram BotFather |
 | `GITHUB_TOKEN`       | Optional token for the GitHub API. Without it the unauthenticated limit is 60 requests an hour. A fine-grained token with no permissions works for public profile reads. | No | GitHub Developer Settings |
 | `MAIGRET_BIN`        | Path to a `maigret` binary when it is not on `PATH` | No | System path |
