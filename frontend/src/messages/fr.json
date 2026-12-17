@@ -146,7 +146,8 @@
     "github": {
       "repositoriesScanned": "Dépôts analysés",
       "notChecked": "non vérifié",
-      "commitEmailsNotChecked": "Les e-mails des commits n'ont pas été vérifiés"
+      "commitEmailsNotChecked": "Les e-mails des commits n'ont pas été vérifiés",
+      "userNotFound": "Aucun utilisateur GitHub avec ce nom"
     },
     "tabs": {
       "rdap": "RDAP",

@@ -268,7 +268,8 @@
     "github": {
       "repositoriesScanned": "已扫描仓库",
       "notChecked": "未检查",
-      "commitEmailsNotChecked": "未检查提交邮箱"
+      "commitEmailsNotChecked": "未检查提交邮箱",
+      "userNotFound": "没有使用此名称的 GitHub 用户"
     },
     "tabs": {
       "rdap": "RDAP",

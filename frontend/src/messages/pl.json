@@ -314,7 +314,8 @@
     "github": {
       "repositoriesScanned": "Przeskanowane repozytoria",
       "notChecked": "nie sprawdzono",
-      "commitEmailsNotChecked": "E-maile commitów nie zostały sprawdzone"
+      "commitEmailsNotChecked": "E-maile commitów nie zostały sprawdzone",
+      "userNotFound": "Nie ma użytkownika GitHub o tej nazwie"
     },
     "tabs": {
       "rdap": "RDAP",

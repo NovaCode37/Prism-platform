@@ -1197,58 +1197,64 @@ export function ScanResults({ scan, onHome }: Props) {
 
         {tab === 'github' && (
           <KeyModuleCard title={i18n('results.tabs.github')} mod={r.github} onRefresh={() => refreshModule('github')} refreshing={isRefreshing('github')}>
-            <div className="space-y-1.5">
-              {r.github?.profile?.html_url && (
-                <div className="dt-row"><span className="dt-label">Profile</span>
-                  <a href={r.github.profile.html_url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{r.github.profile.html_url}</a>
+            {r.github && modStatus(r.github) === 'ok' && (!r.github.profile || Object.keys(r.github.profile).length === 0) ? (
+              <div className="text-text-3 text-sm py-2">{i18n('results.github.userNotFound')}</div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  {r.github?.profile?.html_url && (
+                    <div className="dt-row"><span className="dt-label">Profile</span>
+                      <a href={r.github.profile.html_url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{r.github.profile.html_url}</a>
+                    </div>
+                  )}
+                  <DtRow label={i18n('results.telegram.name')} value={r.github?.profile?.name} />
+                  <DtRow label={i18n('results.telegram.type')} value={r.github?.profile?.type} />
+                  <DtRow label={i18n('results.telegram.bio')} value={r.github?.profile?.bio} />
+                  <DtRow label={i18n('results.fields.company')} value={r.github?.profile?.company} />
+                  <DtRow label={i18n('results.fields.location')} value={r.github?.profile?.location} />
+                  <DtRow label={i18n('results.fields.blog')} value={r.github?.profile?.blog} />
+                  <DtRow label={i18n('results.fields.twitter')} value={r.github?.profile?.twitter} />
+                  <DtRow label={i18n('results.telegram.followers')} value={r.github?.profile?.followers} />
+                  <DtRow label={i18n('results.fields.publicRepos')} value={r.github?.profile?.public_repos} />
+                  <DtRow
+                    label={i18n('results.github.repositoriesScanned')}
+                    value={r.github?.repo_count === null ? i18n('results.github.notChecked') : r.github?.repo_count}
+                  />
+                  <DtRow label={i18n('results.fields.totalStars')} value={r.github?.total_stars} />
+                  <DtRow label={i18n('results.fields.joined')} value={r.github?.profile?.created_at} />
                 </div>
-              )}
-              <DtRow label={i18n('results.telegram.name')} value={r.github?.profile?.name} />
-              <DtRow label={i18n('results.telegram.type')} value={r.github?.profile?.type} />
-              <DtRow label={i18n('results.telegram.bio')} value={r.github?.profile?.bio} />
-              <DtRow label={i18n('results.fields.company')} value={r.github?.profile?.company} />
-              <DtRow label={i18n('results.fields.location')} value={r.github?.profile?.location} />
-              <DtRow label={i18n('results.fields.blog')} value={r.github?.profile?.blog} />
-              <DtRow label={i18n('results.fields.twitter')} value={r.github?.profile?.twitter} />
-              <DtRow label={i18n('results.telegram.followers')} value={r.github?.profile?.followers} />
-              <DtRow label={i18n('results.fields.publicRepos')} value={r.github?.profile?.public_repos} />
-              <DtRow
-                label={i18n('results.github.repositoriesScanned')}
-                value={r.github?.repo_count === null ? i18n('results.github.notChecked') : r.github?.repo_count}
-              />
-              <DtRow label={i18n('results.fields.totalStars')} value={r.github?.total_stars} />
-              <DtRow label={i18n('results.fields.joined')} value={r.github?.profile?.created_at} />
-            </div>
-            {(r.github?.top_languages?.length ?? 0) > 0 && (
-              <div className="mt-3">
-                <div className="text-[10px] text-text-3 uppercase tracking-wider mb-2">Top Languages</div>
-                <div className="flex flex-wrap gap-1">
-                  {r.github?.top_languages?.map(l => (
-                    <span key={l.language} className="tag tag-blue">{l.language} ({l.count})</span>
-                  ))}
-                </div>
-              </div>
-            )}
-            {((r.github?.emails?.length ?? 0) > 0 || r.github?.commit_emails_checked === false) && (
-              <div className="mt-3">
-                <div className="text-[10px] text-text-3 uppercase tracking-wider mb-2">Emails Found</div>
-                {(r.github?.emails?.length ?? 0) > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {r.github?.emails?.map(e => (
-                      <span key={e} className="inline-flex items-center gap-1">
-                        <span className="tag tag-red">{e}</span>
-                        <CopyIconButton onClick={() => copyValue(e)} label={i18n('results.fields.copyEmail')} />
-                      </span>
-                    ))}
+                {(r.github?.top_languages?.length ?? 0) > 0 && (
+                  <div className="mt-3">
+                    <div className="text-[10px] text-text-3 uppercase tracking-wider mb-2">Top Languages</div>
+                    <div className="flex flex-wrap gap-1">
+                      {r.github?.top_languages?.map(l => (
+                        <span key={l.language} className="tag tag-blue">{l.language} ({l.count})</span>
+                      ))}
+                    </div>
                   </div>
                 )}
-                {r.github?.commit_emails_checked === false && (
-                  <div className="text-[11px] text-text-3 mt-2">
-                    {i18n('results.github.commitEmailsNotChecked')}
-                    {r.github.status_reason ? `: ${r.github.status_reason}` : ''}
+                {((r.github?.emails?.length ?? 0) > 0 || r.github?.commit_emails_checked === false) && (
+                  <div className="mt-3">
+                    <div className="text-[10px] text-text-3 uppercase tracking-wider mb-2">Emails Found</div>
+                    {(r.github?.emails?.length ?? 0) > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {r.github?.emails?.map(e => (
+                          <span key={e} className="inline-flex items-center gap-1">
+                            <span className="tag tag-red">{e}</span>
+                            <CopyIconButton onClick={() => copyValue(e)} label={i18n('results.fields.copyEmail')} />
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {r.github?.commit_emails_checked === false && (
+                      <div className="text-[11px] text-text-3 mt-2">
+                        {i18n('results.github.commitEmailsNotChecked')}
+                        {r.github.status_reason ? `: ${r.github.status_reason}` : ''}
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
+              </>
             )}
           </KeyModuleCard>
         )}
