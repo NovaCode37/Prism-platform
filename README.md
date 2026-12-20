@@ -120,6 +120,7 @@ What PRISM does that those generally do not: results stream into a browser while
 | Dark Web Checker | .onion mirrors via Ahmia | none |
 | Infostealer Exposure | Machines infected by stealers carrying the target's credentials (opt-in) | Hudson Rock |
 | Domain Exposure | Yearly exposure trend, malware families, affected services (opt-in) | Lunar |
+| NetAPI | Compromised domain / IP feed check, Top 1M rank, registration and reverse IP with a free key (opt-in) | NetAPI (optional) |
 | Website Analyzer | Tech stack, emails, social links, metadata | none |
 | Email Reputation | DNS-based email rep (MX, SPF, DMARC, disposable check) | none |
 | SMTP Verify | Mailbox existence check via SMTP handshake | none |
@@ -137,6 +138,8 @@ What PRISM does that those generally do not: results stream into a browser while
 | Webhook Callbacks | HMAC-signed POST on scan completion (SSRF-guarded) | none |
 
 Infostealer Exposure and Domain Exposure are off unless you set `HUDSONROCK_ENABLED` or `LUNAR_ENABLED`. Both query a third party, so a default install sends them nothing. Lunar builds its report on the first request and caches it for a month, so a domain nobody has looked up yet comes back as skipped with `GENERATING_REPORT`. Scan it again once the report is ready.
+
+The NetAPI module is off unless you set `NETAPI_ENABLED` or `NETAPI_API_KEY`. Without a key it checks a domain or IP against NetAPI's compromised feeds (phishing and malware domains, IPs seen attacking its honeypot sensors in the last 48 hours) and reads the domain's Top 1M rank. A key from a free account adds one lookup per scan: registrar, dates, IP and network for a domain, or the domains hosted on an IP.
 
 ---
 
@@ -366,6 +369,7 @@ prism/
 │   ├── threat_intel.py           # VirusTotal + AbuseIPDB
 │   ├── shodan_lookup.py          # Shodan host intelligence
 │   ├── censys_lookup.py          # Censys host + certificate search
+│   ├── netapi.py                 # NetAPI compromised check, Top 1M rank, lookups
 │   ├── wayback.py                # Wayback Machine snapshots + sensitive URLs
 │   ├── onion_checker.py          # .onion mirror checker (Ahmia)
 │   ├── darkweb_search.py         # Dark-web mentions search

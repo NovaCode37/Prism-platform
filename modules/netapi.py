@@ -1,0 +1,273 @@
+import ipaddress
+import os
+import sys
+from typing import Any, Dict, List, Optional, Tuple
+from modules import get_proxies
+
+import requests
+
+sys.path.append("..")
+
+from config import Colors, USER_AGENT, NETAPI_API_KEY
+from modules.module_status import (
+    annotate,
+    print_status_notice,
+    OK,
+    SKIPPED,
+    RATE_LIMITED,
+    ERROR,
+)
+
+
+def is_enabled() -> bool:
+    flag = os.getenv("NETAPI_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+    return flag or bool(NETAPI_API_KEY)
+
+
+class NetAPILookup:
+    """Compromised-feed check and popularity rank from NetAPI's JSON API.
+
+    `compromised-check` tells whether a domain, hostname or IP is in NetAPI's
+    compromised feeds right now or was before: phishing and malware domains, and
+    IP addresses seen attacking its honeypot sensors in the last 48 hours.
+    `domain-rank` gives the domain's place in the NetAPI Top 1M. Both need no key.
+
+    With NETAPI_API_KEY set (a free account allows 50 lookups a day) one extra
+    call per scan adds `lookup-domain` (registrar, dates, IP, network, DNS
+    provider) or `lookup-ip` (domains hosted on the address).
+
+    NetAPI is a third-party service, so the module is opt-in via NETAPI_ENABLED
+    (or a configured NETAPI_API_KEY) and returns `skipped` otherwise.
+    """
+
+    BASE_URL = "https://netapi.com/api-json/"
+    FREE_METHODS = ("compromised-check", "domain-rank")
+    TIMEOUT = 20
+    MAX_IP_DOMAINS = 50
+
+    def __init__(self):
+        self.api_key = NETAPI_API_KEY
+
+    def _headers(self, use_key: bool = True) -> Dict[str, str]:
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        if use_key and self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    def _get(self, method: str, params: Dict[str, str],
+             use_key: bool = True) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str]]:
+        """Return (data, status, reason). `data` is None when the call failed.
+
+        A rejected key makes NetAPI refuse the free methods too, so those are
+        asked once more without it.
+        """
+        try:
+            r = requests.get(
+                self.BASE_URL,
+                params={"method": method, **params},
+                headers=self._headers(use_key),
+                timeout=self.TIMEOUT,
+                proxies=get_proxies(),
+            )
+        except requests.Timeout:
+            return None, ERROR, f"NetAPI did not respond within {self.TIMEOUT}s"
+        except Exception as e:
+            return None, ERROR, str(e)[:200]
+
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+
+        if r.status_code == 200 and isinstance(data, dict):
+            return data, OK, None
+
+        err = data.get("error") if isinstance(data, dict) else None
+        code = err.get("code") if isinstance(err, dict) else None
+        message = err.get("message") if isinstance(err, dict) else None
+
+        if code == "invalid_token" and use_key and self.api_key and method in self.FREE_METHODS:
+            return self._get(method, params, use_key=False)
+        if r.status_code == 429:
+            retry = err.get("retry_after") if isinstance(err, dict) else None
+            suffix = f", retry in {retry}s" if retry else ""
+            return None, RATE_LIMITED, f"NetAPI rate limit reached ({method}{suffix})"
+        if r.status_code == 200:
+            return None, ERROR, "NetAPI returned a non-JSON response"
+        if code:
+            return None, ERROR, f"NetAPI {method} returned {r.status_code} {code}: {message or ''}".strip()
+        return None, ERROR, f"NetAPI {method} returned {r.status_code}"
+
+    def _empty(self, target: str, target_type: str) -> Dict[str, Any]:
+        return {
+            "target": target,
+            "target_type": target_type,
+            "listed_now": None,
+            "listed_ever": None,
+            "matched_value": None,
+            "first_seen": None,
+            "last_seen": None,
+            "block_reason": None,
+            "threat_type": None,
+            "registrar": None,
+            "rank": None,
+            "rank_in_tld": None,
+            "rank_snapshot": None,
+            "rank_error": None,
+            "lookup": None,
+            "lookup_error": None,
+            "error": None,
+        }
+
+    def _compromised(self, value: str, result: Dict[str, Any]) -> bool:
+        data, status, reason = self._get("compromised-check", {"value": value})
+        if data is None:
+            annotate(result, status, reason)
+            return False
+        registrar = data.get("registrar")
+        result.update({
+            "listed_now": bool(data.get("listed_now")),
+            "listed_ever": bool(data.get("listed_ever")),
+            "matched_value": data.get("matched_value"),
+            "first_seen": data.get("first_seen"),
+            "last_seen": data.get("last_seen"),
+            "block_reason": data.get("block_reason"),
+            "threat_type": data.get("threat_type"),
+            "registrar": registrar.get("name") if isinstance(registrar, dict) else None,
+        })
+        return True
+
+    def _rank(self, domain: str, result: Dict[str, Any]) -> None:
+        data, _, reason = self._get("domain-rank", {"domain": domain})
+        if data is None:
+            result["rank_error"] = reason
+            return
+        result["rank"] = data.get("rank")
+        result["rank_in_tld"] = data.get("rank_in_tld")
+        result["rank_snapshot"] = data.get("snapshot_date")
+
+    @staticmethod
+    def _domain_lookup(data: Dict[str, Any]) -> Dict[str, Any]:
+        network = data.get("network") if isinstance(data.get("network"), dict) else {}
+        provider = data.get("dns_provider") if isinstance(data.get("dns_provider"), dict) else {}
+        registrar = data.get("registrar") if isinstance(data.get("registrar"), dict) else {}
+        ip_domains = data.get("ip_domains")
+        return {
+            "found": bool(data.get("found")),
+            "registrar": registrar.get("name"),
+            "registered_on": data.get("registered_on"),
+            "expires_on": data.get("expires_on"),
+            "ip": data.get("ip"),
+            "ip_country": data.get("ip_country"),
+            "asn": network.get("asn"),
+            "network": network.get("name"),
+            "dns": data.get("dns") if isinstance(data.get("dns"), list) else [],
+            "dns_provider": provider.get("name"),
+            "ip_domains": ip_domains if isinstance(ip_domains, int) else None,
+        }
+
+    def _ip_lookup(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        network = data.get("network") if isinstance(data.get("network"), dict) else {}
+        domains: List[Dict[str, Any]] = []
+        for entry in data.get("domains") or []:
+            if isinstance(entry, dict) and entry.get("domain"):
+                domains.append({
+                    "domain": entry.get("domain"),
+                    "registrar": entry.get("registrar"),
+                    "top1m_rank": entry.get("top1m_rank"),
+                    "in_compromised_feed": bool(entry.get("in_compromised_feed")),
+                })
+        return {
+            "found": bool(data.get("found")),
+            "total": data.get("total"),
+            "asn": network.get("asn"),
+            "network": network.get("name"),
+            "country": data.get("country"),
+            "domains": domains[: self.MAX_IP_DOMAINS],
+        }
+
+    def search_domain(self, domain: str) -> Dict[str, Any]:
+        result = self._empty(domain, "domain")
+        if not is_enabled():
+            return annotate(result, SKIPPED, "NETAPI_ENABLED is not set and no NETAPI_API_KEY is configured")
+        if not domain:
+            return annotate(result, ERROR, "No domain provided")
+
+        if not self._compromised(domain, result):
+            return result
+        self._rank(domain, result)
+
+        if self.api_key:
+            data, _, reason = self._get("lookup-domain", {"domain": domain})
+            if data is None:
+                result["lookup_error"] = reason
+            else:
+                result["lookup"] = self._domain_lookup(data)
+
+        result["status"] = OK
+        return result
+
+    def search_ip(self, ip: str) -> Dict[str, Any]:
+        result = self._empty(ip, "ip")
+        if not is_enabled():
+            return annotate(result, SKIPPED, "NETAPI_ENABLED is not set and no NETAPI_API_KEY is configured")
+        try:
+            version = ipaddress.ip_address((ip or "").strip()).version
+        except ValueError:
+            return annotate(result, ERROR, "IP lookup needs an IP address")
+
+        if not self._compromised(ip, result):
+            return result
+
+        if self.api_key and version == 4:
+            data, _, reason = self._get("lookup-ip", {"ip": ip})
+            if data is None:
+                result["lookup_error"] = reason
+            else:
+                result["lookup"] = self._ip_lookup(data)
+
+        result["status"] = OK
+        return result
+
+    def print_result(self, result: Dict[str, Any]) -> None:
+        print(f"\n{Colors.CYAN}{'=' * 60}{Colors.RESET}")
+        print(f"{Colors.BOLD}NetAPI: {result.get('target')}{Colors.RESET}")
+        print(f"{Colors.CYAN}{'=' * 60}{Colors.RESET}")
+
+        if print_status_notice(result):
+            return
+        if result.get("error"):
+            print(f"{Colors.RED}Error: {result['error']}{Colors.RESET}")
+            return
+
+        if result.get("listed_now"):
+            print(f"{Colors.RED}Listed in the compromised feed now{Colors.RESET}")
+        elif result.get("listed_ever"):
+            print(f"{Colors.YELLOW}Listed in the compromised feed before{Colors.RESET}")
+        else:
+            print(f"{Colors.GREEN}Not in the compromised feed{Colors.RESET}")
+        if result.get("block_reason"):
+            print(f"  Reason     : {result['block_reason']}")
+        if result.get("first_seen"):
+            print(f"  First seen : {result['first_seen']}")
+            print(f"  Last seen  : {result.get('last_seen')}")
+
+        if result.get("target_type") == "domain":
+            rank = result.get("rank")
+            print(f"  Top 1M rank: {rank if rank else 'not in the Top 1M'}")
+
+        lookup = result.get("lookup") or {}
+        if lookup.get("registrar"):
+            print(f"  Registrar  : {lookup['registrar']}")
+        if lookup.get("registered_on"):
+            print(f"  Registered : {lookup['registered_on']} (expires {lookup.get('expires_on')})")
+        if lookup.get("network"):
+            print(f"  Network    : AS{lookup.get('asn')} {lookup['network']}")
+        if lookup.get("ip_domains") is not None:
+            print(f"  Domains on its IP: {lookup['ip_domains']}")
+        if lookup.get("total") is not None:
+            print(f"  Domains on this IP: {lookup['total']}")
+            for entry in lookup.get("domains", [])[:20]:
+                print(f"    {entry['domain']}")
+        if result.get("lookup_error"):
+            print(f"{Colors.YELLOW}Lookup: {result['lookup_error']}{Colors.RESET}")

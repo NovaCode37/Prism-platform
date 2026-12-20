@@ -11,6 +11,7 @@ IPINFO_API_KEY = os.getenv("IPINFO_API_KEY", "")
 VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY", "")
 ABUSEIPDB_API_KEY = os.getenv("ABUSEIPDB_API_KEY", "")
 SHODAN_API_KEY = os.getenv("SHODAN_API_KEY", "")
+NETAPI_API_KEY = os.getenv("NETAPI_API_KEY", "")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
