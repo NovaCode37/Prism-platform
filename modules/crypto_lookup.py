@@ -1,13 +1,32 @@
+import hashlib
+import os
 import re
 import requests
 import time
 import threading
+from decimal import Decimal, localcontext
 from typing import Dict, Any
 from modules import get_proxies
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
+NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "https://rpc.nano.to")
+_NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
+_NANO_INDEX = {c: i for i, c in enumerate(_NANO_ALPHABET)}
+_NANO_RAW = Decimal(10) ** 30
+
 
 class CryptoLookup:
+
+    @staticmethod
+    def _nano_checksum_ok(address: str) -> bool:
+        body = address.split("_", 1)[1]
+        if len(body) != 60 or body[0] not in "13":
+            return False
+        bits = "".join(format(_NANO_INDEX[c], "05b") for c in body)
+        public_key = int(bits[4:260], 2).to_bytes(32, "big")
+        checksum = int(bits[260:300], 2).to_bytes(5, "big")
+        digest = hashlib.blake2b(public_key, digest_size=5).digest()[::-1]
+        return digest == checksum
 
     def detect_type(self, address: str) -> str:
         address = address.strip()
@@ -19,6 +38,9 @@ class CryptoLookup:
             return "ethereum"
         if re.match(r'^[LM][a-zA-Z0-9]{26,33}$', address):
             return "litecoin"
+        if re.match(r'^(nano|xrb)_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$', address):
+            if self._nano_checksum_ok(address):
+                return "nano"
         return "unknown"
 
     _prices_cache = None
@@ -44,7 +66,7 @@ class CryptoLookup:
             try:
                 proxies = get_proxies()
                 r = requests.get(
-                    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin&vs_currencies=usd",
+                    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin,nano&vs_currencies=usd",
                     timeout=6,
                     proxies=proxies,
                 )
@@ -54,6 +76,7 @@ class CryptoLookup:
                         "bitcoin": data.get("bitcoin", {}).get("usd", 0.0),
                         "ethereum": data.get("ethereum", {}).get("usd", 0.0),
                         "litecoin": data.get("litecoin", {}).get("usd", 0.0),
+                        "nano": data.get("nano", {}).get("usd", 0.0),
                     }
                     CryptoLookup._prices_error = None
                     CryptoLookup._prices_status = OK
@@ -197,6 +220,49 @@ class CryptoLookup:
         except Exception as e:
             return annotate(result, ERROR, str(e))
 
+    def lookup_nano(self, address: str) -> Dict[str, Any]:
+        result = {
+            "address": address,
+            "type": "Nano (XNO)",
+            "balance": None,
+            "balance_usd": None,
+            "receivable": None,
+            "total_received": None,
+            "total_sent": None,
+            "tx_count": None,
+            "explorer_url": f"https://nanolooker.com/account/{address}",
+            "error": None,
+        }
+        try:
+            proxies = get_proxies()
+            r = requests.post(
+                NANO_RPC_URL,
+                json={"action": "account_balance", "account": address},
+                timeout=12,
+                proxies=proxies,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("error"):
+                    return annotate(result, ERROR, str(data["error"]))
+                with localcontext() as ctx:
+                    ctx.prec = 80
+                    balance_xno = Decimal(str(data.get("balance", "0"))) / _NANO_RAW
+                    receivable_xno = Decimal(str(data.get("receivable", "0"))) / _NANO_RAW
+                    result["balance"] = f"{balance_xno:.30f} XNO"
+                    result["receivable"] = f"{receivable_xno:.30f} XNO"
+                    price = self._get_price("nano")
+                    if price:
+                        balance_usd = balance_xno * Decimal(str(price))
+                        result["balance_usd"] = f"${balance_usd:,.2f}"
+                return self._annotate_price_status(result)
+            if r.status_code == 429:
+                return annotate(result, RATE_LIMITED, "Nano RPC rate limit reached")
+            else:
+                return annotate(result, ERROR, f"API returned HTTP {r.status_code}")
+        except Exception as e:
+            return annotate(result, ERROR, str(e))
+
     def lookup(self, address: str) -> Dict[str, Any]:
         address = address.strip()
         crypto_type = self.detect_type(address)
@@ -206,9 +272,11 @@ class CryptoLookup:
             return self.lookup_ethereum(address)
         elif crypto_type == "litecoin":
             return self.lookup_litecoin(address)
+        elif crypto_type == "nano":
+            return self.lookup_nano(address)
         else:
             return annotate(
                 {"address": address, "type": "unknown"},
                 ERROR,
-                "Unrecognised address format. Supported: Bitcoin (1.../3.../bc1...), Ethereum (0x...)",
+                "Unrecognised address format. Supported: Bitcoin (1.../3.../bc1...), Ethereum (0x...), Litecoin (L.../M...), Nano (nano_.../xrb_...)",
             )
