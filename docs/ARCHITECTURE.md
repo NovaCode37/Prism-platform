@@ -64,7 +64,7 @@ and how to extend it with new modules.
    - `module_done` → frontend marks `ok` / `error` and updates progress bar
    - `scan_complete` → final results saved to disk
 4. **WS `/ws/{scan_id}`** — frontend subscribes for real-time progress
-5. Module results are cached in `module_cache/` (TTL 24h) for Shodan, HLR, VirusTotal, AbuseIPDB, GeoIP
+5. Module results are cached in `module_cache/` (TTL 24h) for Shodan, HLR, VirusTotal, AbuseIPDB, GeoIP. Expired files are removed at startup and every hour
 6. After all modules finish, `opsec_score.score_from_results()` aggregates findings
 7. `graph_builder.build_graph()` creates the visualization graph
 8. `report_generator.generate_html_report()` writes a self-contained HTML file
