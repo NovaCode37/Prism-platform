@@ -596,6 +596,14 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                     scan_id, "lunar", LunarLookup().search_domain, target
                 )
 
+            if want("netapi"):
+                from modules.netapi import NetAPILookup
+                na = NetAPILookup()
+                if scan_type == "ip":
+                    results["netapi"] = await _run_module(scan_id, "netapi", na.search_ip, target)
+                else:
+                    results["netapi"] = await _run_module(scan_id, "netapi", na.search_domain, target)
+
         elif scan_type == "email":
             if want("smtp"):
                 from modules.smtp_verify import SMTPVerifier

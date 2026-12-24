@@ -33,6 +33,7 @@ MODULES_BY_TARGET_TYPE: Dict[str, tuple[str, ...]] = {
         "censys",
         "hudsonrock",
         "lunar",
+        "netapi",
     ),
     "ip": (
         "geoip",
@@ -40,6 +41,7 @@ MODULES_BY_TARGET_TYPE: Dict[str, tuple[str, ...]] = {
         "virustotal",
         "abuseipdb",
         "censys",
+        "netapi",
     ),
     "email": (
         "smtp",
@@ -70,6 +72,7 @@ REQUIRED_ENV: Dict[str, tuple[str, ...]] = {
     "censys": ("CENSYS_PAT", "CENSYS_API_KEY"),
     "hudsonrock": ("HUDSONROCK_ENABLED",),
     "lunar": ("LUNAR_ENABLED",),
+    "netapi": ("NETAPI_ENABLED", "NETAPI_API_KEY"),
 }
 
 OPTIONAL_ENV: Dict[str, tuple[str, ...]] = {
@@ -287,6 +290,15 @@ async def run_scan(
             _log("Running lunar ...")
             from modules.lunar import LunarLookup
             results["lunar"] = await _invoke(LunarLookup().search_domain, target)
+
+        if want("netapi"):
+            _log("Running netapi ...")
+            from modules.netapi import NetAPILookup
+            na = NetAPILookup()
+            if scan_type == "ip":
+                results["netapi"] = await _invoke(na.search_ip, target)
+            else:
+                results["netapi"] = await _invoke(na.search_domain, target)
 
     elif scan_type == "email":
         if want("smtp"):

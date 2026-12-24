@@ -846,7 +846,7 @@ export function ScanResults({ scan, onHome }: Props) {
     if (t.id === 'subdomains') return r.cert_transparency?.subdomains?.length;
     if (t.id === 'accounts') return accounts.some(b => b.status === 'found');
     if (t.id === 'github') return r.github && modStatus(r.github) !== 'skipped';
-    if (t.id === 'threats') return [r.virustotal, r.abuseipdb, r.shodan].some(Boolean);
+    if (t.id === 'threats') return [r.virustotal, r.abuseipdb, r.shodan, r.netapi].some(Boolean);
     if (t.id === 'censys') return r.censys && modStatus(r.censys) !== 'skipped';
     if (t.id === 'darkweb') return r.onion && !r.onion.error && (r.onion.total_found ?? 0) > 0;
     if (t.id === 'wayback') return r.wayback;
@@ -1323,6 +1323,39 @@ export function ScanResults({ scan, onHome }: Props) {
               ) : null}
               {!r.shodan?.open_ports?.length && !r.shodan?.vulns?.length && (
                 <div className="text-text-3 text-sm py-2">{i18n('results.common.noThreats')}</div>
+              )}
+            </KeyModuleCard>
+            <KeyModuleCard title="NetAPI" mod={r.netapi} onRefresh={() => refreshModule('netapi')} refreshing={isRefreshing('netapi')}>
+              <div className="space-y-1.5">
+                <div className="dt-row"><span className="dt-label">Compromised feed</span>
+                  <span className="font-semibold" style={{ color: r.netapi?.listed_now ? '#f85149' : r.netapi?.listed_ever ? '#d29922' : '#3fb950' }}>
+                    {r.netapi?.listed_now ? 'Listed now' : r.netapi?.listed_ever ? 'Listed before' : 'Not listed'}
+                  </span>
+                </div>
+                <DtRow label="Reason" value={r.netapi?.block_reason} />
+                <DtRow label="Matched" value={r.netapi?.matched_value !== r.netapi?.target ? r.netapi?.matched_value : null} />
+                <DtRow label={i18n('results.fields.firstSeen')} value={r.netapi?.first_seen} />
+                <DtRow label={i18n('results.fields.lastSeen')} value={r.netapi?.last_seen} />
+                {r.netapi?.target_type === 'domain' && (
+                  <DtRow label="Top 1M rank" value={r.netapi?.rank ?? (r.netapi?.rank_error ? null : 'not in the Top 1M')} />
+                )}
+                <DtRow label="Registrar" value={r.netapi?.lookup?.registrar ?? r.netapi?.registrar} />
+                <DtRow label="Registered" value={r.netapi?.lookup?.registered_on} />
+                <DtRow label="Expires" value={r.netapi?.lookup?.expires_on} />
+                <DtRow label="IP" value={r.netapi?.lookup?.ip} />
+                <DtRow label="Network" value={r.netapi?.lookup?.network ? `AS${r.netapi.lookup.asn ?? ''} ${r.netapi.lookup.network}` : null} />
+                <DtRow label="DNS provider" value={r.netapi?.lookup?.dns_provider} />
+                <DtRow label="Domains on this IP" value={r.netapi?.lookup?.total ?? r.netapi?.lookup?.ip_domains} />
+              </div>
+              {(r.netapi?.lookup?.domains?.length ?? 0) > 0 && (
+                <div className="mt-3">
+                  {r.netapi?.lookup?.domains?.map(d => (
+                    <span key={d.domain} className={`tag ${d.in_compromised_feed ? 'tag-red' : ''}`}>{d.domain}</span>
+                  ))}
+                </div>
+              )}
+              {(r.netapi?.rank_error || r.netapi?.lookup_error) && (
+                <div className="text-[11px] text-text-3 mt-3">{[r.netapi?.rank_error, r.netapi?.lookup_error].filter(Boolean).join(' / ')}</div>
               )}
             </KeyModuleCard>
           </div>

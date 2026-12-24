@@ -42,6 +42,21 @@ class TestScoreFromResults:
         result = score_from_results({"abuseipdb": {"abuse_score": abuse_score}})
         assert result["categories"]["data_exposure"]["score"] == expected
 
+    @pytest.mark.parametrize("netapi,expected", [
+        ({"status": "ok", "listed_now": True, "listed_ever": True, "block_reason": "hole.cert.pl"}, 15),  # 35 - 20
+        ({"status": "ok", "listed_now": False, "listed_ever": True}, 35),
+        ({"status": "ok", "listed_now": False, "listed_ever": False}, 35),
+        ({"status": "skipped", "listed_now": None}, 35),
+    ])
+    def test_netapi_deductions(self, netapi, expected):
+        result = score_from_results({"netapi": netapi, "smtp": {"exists": False}})
+        assert result["categories"]["data_exposure"]["score"] == expected
+
+    def test_netapi_finding_names_the_reason(self):
+        result = score_from_results({"netapi": {"status": "ok", "listed_now": True, "block_reason": "hole.cert.pl"}})
+        messages = [f["message"] for f in result["all_findings"]]
+        assert "Listed in the NetAPI compromised feed (hole.cert.pl)" in messages
+
     @pytest.mark.parametrize("found_count,expected", [
         (1, 22),   # 25 - 3
         (5, 18),   # 25 - 7

@@ -65,6 +65,7 @@ docker compose up -d --force-recreate
 | `SCAN_QUOTA_PER_DAY` | Daily scans per caller; `0`/unset = unlimited                            |
 | `HUDSONROCK_ENABLED` | `true` to enable the infostealer-exposure module (queries Hudson Rock) |
 | `LUNAR_ENABLED`      | `true` to enable the domain-exposure module (queries Lunar)             |
+| `NETAPI_ENABLED`     | `true` to enable the NetAPI module without a key (queries NetAPI)       |
 | `MODULE_PROXY`       | Proxy for every outbound module request, `http(s)://` or `socks5://` ([guide](proxies.md)) |
 | `ALLOW_PRIVATE_TARGETS` | `true` to allow scanning private/internal addresses (default `false`) |
 | `WATCHLIST_SCHEDULER` | `true` to enable the watchlist background scheduler                     |
@@ -155,6 +156,7 @@ prism.example.com {
 | `ABUSEIPDB_API_KEY`               | IP abuse score                       | 1000 req/day     |
 | `SHODAN_API_KEY`                  | Port scan + CVE lookup               | Free tier        |
 | `CENSYS_PAT` (alias `CENSYS_API_KEY`) | Host lookup by IP                | Credit-based     |
+| `NETAPI_API_KEY`                  | Domain / reverse IP lookup           | 50 req/day       |
 | `OPENROUTER_API_KEY`              | AI summary (Nvidia Nemotron)         | Free tier        |
 | `GROQ_API_KEY`                    | AI fallback (Llama-3 instant)        | Free tier        |
 | `TELEGRAM_BOT_TOKEN`              | Telegram user lookup                 | Free             |
@@ -177,6 +179,7 @@ prism.example.com {
 | `VIRUSTOTAL_API_KEY` | Scans file hashes and URLs for malware            | No   | VirusTotal API Dashboard        |
 | `ABUSEIPDB_API_KEY`  |Checks if an IP address has been reported for malicious activity | No | AbuseIPDB Dashboard  |
 | `SHODAN_API_KEY`     |Searches for internet-connected devices and open ports | No | Shodan Developer Dashboard     |
+| `NETAPI_API_KEY`     | Turns on the NetAPI module and adds `lookup-domain` / `lookup-ip` (registrar, dates, network, domains on an IP). The compromised check and Top 1M rank need no key, only `NETAPI_ENABLED` | No | NetAPI account page (free account) |
 | `TELEGRAM_BOT_TOKEN` | Sends automated scan alerts and reports directly to a Telegram channel | No | Telegram BotFather |
 | `GITHUB_TOKEN`       | Optional token for the GitHub API. Without it the unauthenticated limit is 60 requests an hour. A fine-grained token with no permissions works for public profile reads. | No | GitHub Developer Settings |
 | `MAIGRET_BIN`        | Path to a `maigret` binary when it is not on `PATH` | No | System path |

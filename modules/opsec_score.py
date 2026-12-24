@@ -97,6 +97,15 @@ class OpsecScorer:
         if adb_result.get("is_tor"):
             self._deduct("data_exposure", 10, "HIGH", "IP is a known TOR exit node")
 
+    def process_netapi(self, netapi_result: Dict) -> None:
+        if not netapi_result or classify(netapi_result) != OK:
+            return
+        reason = netapi_result.get("block_reason")
+        detail = f" ({reason})" if reason else ""
+        if netapi_result.get("listed_now"):
+            self._deduct("data_exposure", 20, "HIGH",
+                         f"Listed in the NetAPI compromised feed{detail}")
+
     def process_blackbird(self, blackbird_results: List) -> None:
         if not blackbird_results:
             return
@@ -334,6 +343,8 @@ def score_from_results(all_results: Dict[str, Any]) -> Dict[str, Any]:
         scorer.process_virustotal(all_results["virustotal"])
     if "abuseipdb" in all_results:
         scorer.process_abuseipdb(all_results["abuseipdb"])
+    if "netapi" in all_results:
+        scorer.process_netapi(all_results["netapi"])
     if "blackbird" in all_results:
         scorer.process_blackbird(all_results["blackbird"])
     if "hunter" in all_results:
