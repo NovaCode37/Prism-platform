@@ -434,7 +434,7 @@ export interface HeaderAnalysisResult {
   error?: string;
 }
 
-export interface MetaResult {
+export interface MetaResult extends ModuleStatusFields {
   filename?: string;
   file_type?: string;
   file_size?: number;
@@ -451,7 +451,7 @@ export interface MetaResult {
   error?: string;
 }
 
-export interface MacResult {
+export interface MacResult extends ModuleStatusFields {
   mac?: string;
   vendor?: string | null;
   error?: string;

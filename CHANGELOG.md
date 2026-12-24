@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.13.2] — 2026-12-11
+
+### Fixed
+- **Failed stored-scan requests no longer open an empty completed result.** The frontend rejects unsuccessful HTTP responses and shows the fetch error instead (#564, #565).
+- **MAC and metadata tool panels explain skipped and rate-limited results.** They show the backend status reason instead of empty metadata fields or an incorrect vendor-not-found result; successful lookups and genuine errors keep their existing behavior (#557, #566).
+
+### Dependencies
+- Updated Next.js to 16.4.5, cross-spawn to 7.1.2, postcss-selector-parser to 6.1.6, and the minimatch/typescript-eslint dependency group (#560–#563).
+
+---
+
 ## [2.13.1] — 2026-12-05
 
 ### Fixed

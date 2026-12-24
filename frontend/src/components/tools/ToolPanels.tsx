@@ -226,6 +226,10 @@ function MetadataPanel() {
         <div>
           {result.error ? (
             <ErrorCard label={t('toolPanels.error')} message={result.error} />
+          ) : result.status === 'skipped' || result.status === 'rate_limited' ? (
+            <Card>
+              <p className="text-[12px] text-text-3">{result.status_reason}</p>
+            </Card>
           ) : (
             <>
               <Card title={t('toolPanels.metadata.fileInfo')}>
@@ -302,8 +306,14 @@ function MacPanel() {
           <ErrorCard label={t('toolPanels.error')} message={result.error} />
         ) : (
           <Card>
-            <Row label={t('toolPanels.mac.macAddress')} value={result.mac} />
-            <Row label={t('toolPanels.mac.vendor')} value={result.vendor || t('toolPanels.mac.notFound')} />
+            {result.status === 'skipped' || result.status === 'rate_limited' ? (
+              <p className="text-[12px] text-text-3">{result.status_reason}</p>
+            ) : (
+              <>
+                <Row label={t('toolPanels.mac.macAddress')} value={result.mac} />
+                <Row label={t('toolPanels.mac.vendor')} value={result.vendor || t('toolPanels.mac.notFound')} />
+              </>
+            )}
           </Card>
         )
       )}
