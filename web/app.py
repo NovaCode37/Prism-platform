@@ -96,7 +96,11 @@ async def _lifespan(_app: FastAPI):
         flush=True,
     )
     _start_watchlist_scheduler()
-    yield
+    purge_task = asyncio.create_task(_cache_purge_loop())
+    try:
+        yield
+    finally:
+        purge_task.cancel()
 
 app = FastAPI(
     title="PRISM",
@@ -146,6 +150,9 @@ os.makedirs(_SCANS_DIR, exist_ok=True)
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "module_cache")
 os.makedirs(_CACHE_DIR, exist_ok=True)
 _CACHE_TTL = int(os.getenv("CACHE_TTL_HOURS") or "24") * 3600
+_GEOCODE_TTL = 30 * 86400
+_CACHE_PURGE_INTERVAL = 3600
+_CACHE_FILE_RE = re.compile(r"([a-z]+)_[0-9a-f]{32}\.json")
 
 def _cache_key(module: str, target: str) -> str:
     import hashlib
@@ -177,7 +184,7 @@ def _geocode_place(query: str) -> Optional[Dict]:
     import hashlib
     cache_path = os.path.join(_CACHE_DIR, "geocode_" + hashlib.sha256(query.lower().encode()).hexdigest()[:32] + ".json")
     try:
-        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 30 * 86400:
+        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < _GEOCODE_TTL:
             with open(cache_path, "r", encoding="utf-8") as f:
                 return json.load(f)
     except Exception:
@@ -203,6 +210,41 @@ def _geocode_place(query: str) -> Optional[Dict]:
     except Exception:
         pass
     return place
+
+def _purge_expired_cache() -> None:
+    ttls = {name: _CACHE_TTL for name in _CACHED_MODULES | {"mac"}}
+    ttls["geocode"] = _GEOCODE_TTL
+    try:
+        names = os.listdir(_CACHE_DIR)
+    except OSError:
+        return
+    removed = freed = 0
+    for name in names:
+        match = _CACHE_FILE_RE.fullmatch(name)
+        ttl = ttls.get(match.group(1)) if match else None
+        if ttl is None:
+            continue
+        path = os.path.join(_CACHE_DIR, name)
+        try:
+            info = os.stat(path)
+            if time.time() - info.st_mtime <= ttl:
+                continue
+            os.remove(path)
+        except OSError:
+            continue
+        removed += 1
+        freed += info.st_size
+    if removed:
+        logger.info("Module cache: removed %d expired files (%d bytes)", removed, freed)
+
+async def _cache_purge_loop() -> None:
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            await loop.run_in_executor(None, _purge_expired_cache)
+        except Exception:
+            logger.exception("Module cache cleanup failed")
+        await asyncio.sleep(_CACHE_PURGE_INTERVAL)
 
 def _scan_path(scan_id: str) -> str:
     return os.path.join(_SCANS_DIR, f"{scan_id}.json")
