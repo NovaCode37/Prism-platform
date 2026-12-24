@@ -9,7 +9,7 @@ from typing import Dict, Any
 from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
-NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "https://rpc.nano.to")
+NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "https://node.somenano.com/proxy")
 _NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
 _NANO_INDEX = {c: i for i, c in enumerate(_NANO_ALPHABET)}
 _NANO_RAW = Decimal(10) ** 30
@@ -230,7 +230,7 @@ class CryptoLookup:
             "total_received": None,
             "total_sent": None,
             "tx_count": None,
-            "explorer_url": f"https://nanolooker.com/account/{address}",
+            "explorer_url": f"https://nanexplorer.com/nano/accounts/{address}",
             "error": None,
         }
         try:
