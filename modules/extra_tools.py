@@ -6,7 +6,7 @@ from datetime import datetime
 import sys
 sys.path.append('..')
 from config import IPINFO_API_KEY, Colors
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, SKIPPED, RATE_LIMITED, ERROR
 
 try:
@@ -174,7 +174,7 @@ class GeoIPLookup:
                 params["token"] = self.api_key
 
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 url,
                 params=params,
                 timeout=10,
@@ -340,7 +340,7 @@ class WebsiteAnalyzer:
 
         try:
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 url,
                 headers=headers,
                 timeout=15,

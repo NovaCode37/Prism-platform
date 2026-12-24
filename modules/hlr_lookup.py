@@ -6,7 +6,7 @@ from typing import Dict, Any, Optional
 import sys
 sys.path.append('..')
 from config import Colors, NUMVERIFY_API_KEY, USER_AGENT
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, ERROR
 
 
@@ -202,7 +202,7 @@ class HLRLookup:
 
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.numlookupapi.com/v1/validate/{clean}",
                 headers={"User-Agent": USER_AGENT},
                 timeout=10,
@@ -236,7 +236,7 @@ class HLRLookup:
                 try:
                     import re
                     proxies = get_proxies()
-                    r = requests.get(
+                    r = get_with_retry(
                         site_url,
                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
                         timeout=8,

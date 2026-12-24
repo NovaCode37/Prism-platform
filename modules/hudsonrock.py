@@ -1,7 +1,7 @@
 import os
 import sys
 from typing import Any, Dict, List, Optional
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 import requests
 
@@ -47,7 +47,7 @@ class HudsonRockLookup:
     def _request(self, path: str, params: Dict[str, str], result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.BASE_URL}/{path}",
                 params=params,
                 headers=self._headers(),

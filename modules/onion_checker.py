@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import ERROR, OK, annotate
 
 
@@ -65,8 +65,9 @@ class OnionChecker:
         headers = {"User-Agent": USER_AGENT}
         proxies = get_proxies()
         try:
-            r_home = s.get(
+            r_home = get_with_retry(
                 "https://ahmia.fi/",
+                session=s,
                 timeout=self.timeout,
                 proxies=proxies,
                 headers=headers,
@@ -81,8 +82,9 @@ class OnionChecker:
             token_name, token_value = token_pair
             params = {"q": query, token_name: token_value}
 
-            r_search = s.get(
+            r_search = get_with_retry(
                 "https://ahmia.fi/search/",
+                session=s,
                 params=params,
                 timeout=self.timeout,
                 proxies=proxies,
