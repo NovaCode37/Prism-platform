@@ -120,6 +120,7 @@ What PRISM does that those generally do not: results stream into a browser while
 | Dark Web Checker | .onion mirrors via Ahmia | none |
 | Infostealer Exposure | Machines infected by stealers carrying the target's credentials (opt-in) | Hudson Rock |
 | Domain Exposure | Yearly exposure trend, malware families, affected services (opt-in) | Lunar |
+| DarkEye | Email/domain mentions on ransomware leak sites and in breach, lead-list and stealer data | HaveIBeenRansom / Breach House |
 | Website Analyzer | Tech stack, emails, social links, metadata | none |
 | Email Reputation | DNS-based email rep (MX, SPF, DMARC, disposable check) | none |
 | SMTP Verify | Mailbox existence check via SMTP handshake | none |
