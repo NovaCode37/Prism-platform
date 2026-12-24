@@ -1141,6 +1141,46 @@ class TestCryptoLookup:
         assert cl.detect_type("not_a_crypto_address") == "unknown"
         assert cl.detect_type("") == "unknown"
 
+    def test_detect_nano_genesis(self):
+        from modules.crypto_lookup import CryptoLookup
+        cl = CryptoLookup()
+        assert cl.detect_type("nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3") == "nano"
+
+    def test_detect_nano_legacy_prefix(self):
+        from modules.crypto_lookup import CryptoLookup
+        cl = CryptoLookup()
+        assert cl.detect_type("xrb_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3") == "nano"
+
+    def test_detect_nano_bad_checksum(self):
+        from modules.crypto_lookup import CryptoLookup
+        cl = CryptoLookup()
+        assert cl.detect_type("nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr4") == "unknown"
+
+    def test_lookup_nano_balance_and_price(self, monkeypatch):
+        import requests
+        from modules.crypto_lookup import CryptoLookup
+
+        class MockResp:
+            def __init__(self, status_code, json_data=None):
+                self.status_code = status_code
+                self._json = json_data or {}
+            def json(self):
+                return self._json
+
+        def mock_post(url, **kwargs):
+            return MockResp(200, {
+                "balance": "325586539664609129644855132177",
+                "receivable": "1000000000000000000000000000000",
+            })
+
+        monkeypatch.setattr(requests, "post", mock_post)
+        monkeypatch.setattr(CryptoLookup, "_get_price", lambda self, coin: 1.5)
+        res = CryptoLookup().lookup("nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3")
+        assert res["type"] == "Nano (XNO)"
+        assert res["balance"] == "0.325586539664609129644855132177 XNO"
+        assert res["receivable"] == "1.000000000000000000000000000000 XNO"
+        assert res["balance_usd"] == "$0.49"
+
     @pytest.fixture(autouse=True)
     def reset_cache(self):
         from modules.crypto_lookup import CryptoLookup
@@ -1174,17 +1214,25 @@ class TestCryptoLookup:
                 return MockResp(200, {"ETH": {"balance": 1.5, "txCount": 2}})
             return MockResp(404)
 
+        def mock_post(url, **kwargs):
+            return MockResp(200, {"balance": "1000000000000000000000000000000", "receivable": "0"})
+
         monkeypatch.setattr(requests, "get", mock_get)
+        monkeypatch.setattr(requests, "post", mock_post)
 
         cl = CryptoLookup()
         btc_res = cl.lookup("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
         eth_res = cl.lookup("0x742d35Cc6634C0532925a3b844Bc9e7595f2bD68")
+        xno_res = cl.lookup("nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3")
 
         assert price_calls == 1
         assert btc_res["balance_usd"] is None
         assert btc_res["price_unavailable"] == "CoinGecko returned 429"
         assert eth_res["balance_usd"] is None
         assert eth_res["price_unavailable"] == "CoinGecko returned 429"
+        assert xno_res["balance"] == "1.000000000000000000000000000000 XNO"
+        assert xno_res["balance_usd"] is None
+        assert xno_res["price_unavailable"] == "CoinGecko returned 429"
 
 class TestEmailHeaderAnalyzer:
     def test_parse_received_ip_skips_private(self):
