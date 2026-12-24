@@ -5,7 +5,7 @@ import sys
 sys.path.append('..')
 from config import Colors, SHODAN_API_KEY
 from modules.module_status import annotate, print_status_notice, OK, SKIPPED, RATE_LIMITED, ERROR
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 
 class ShodanLookup:
@@ -27,7 +27,7 @@ class ShodanLookup:
     def _internetdb(self, ip: str, result: Dict[str, Any], reason: str) -> Dict[str, Any]:
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.INTERNETDB_URL}/{ip}",
                 timeout=15,
                 proxies=proxies,  

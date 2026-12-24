@@ -1,8 +1,7 @@
 import hashlib
 from typing import Dict, Any, List
-import requests
 import sys
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 sys.path.append("..")
 
@@ -48,7 +47,7 @@ class GravatarRecon:
         email_hash = hashlib.sha256(email.encode("utf-8")).hexdigest()
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.BASE_URL}/{email_hash}.json",
                 headers=self._headers(),
                 timeout=15,

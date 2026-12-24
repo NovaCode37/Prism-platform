@@ -5,7 +5,7 @@ import sys
 sys.path.append('..')
 from config import Colors
 from modules.module_status import annotate, print_status_notice, OK, SKIPPED, ERROR
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 
 class TelegramLookup:
@@ -34,7 +34,7 @@ class TelegramLookup:
 
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://t.me/{username}",
                 headers=self.HEADERS,
                 timeout=12,
@@ -106,7 +106,7 @@ class TelegramLookup:
         if bot_token:
             try:
                 proxies = get_proxies()
-                r = requests.get(
+                r = get_with_retry(
                     f"https://api.telegram.org/bot{bot_token}/getChat",
                     params={"chat_id": tg_id},
                     timeout=10,

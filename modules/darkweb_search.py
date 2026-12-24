@@ -1,6 +1,6 @@
 import requests
 from typing import Dict, Any, List
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import ERROR, OK, RATE_LIMITED, annotate
 
 
@@ -36,7 +36,7 @@ class DarkWebSearch:
         for backend in self.BACKENDS:
             try:
                 proxies = get_proxies()
-                r = requests.get(
+                r = get_with_retry(
                     backend["url"],
                     params=backend["params"](query),
                     headers=headers,

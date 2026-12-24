@@ -3,7 +3,7 @@ import requests
 import time
 import threading
 from typing import Dict, Any
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
 
@@ -43,7 +43,7 @@ class CryptoLookup:
 
             try:
                 proxies = get_proxies()
-                r = requests.get(
+                r = get_with_retry(
                     "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin&vs_currencies=usd",
                     timeout=6,
                     proxies=proxies,
@@ -99,7 +99,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://blockchain.info/rawaddr/{address}?limit=0",
                 timeout=12,
                 proxies=proxies,
@@ -137,7 +137,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.ethplorer.io/getAddressInfo/{address}?apiKey=freekey",
                 timeout=12,
                 proxies=proxies,
@@ -173,7 +173,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.blockcypher.com/v1/ltc/main/addrs/{address}/balance",
                 timeout=12,
                 proxies=proxies,

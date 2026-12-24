@@ -1542,6 +1542,7 @@ class TestExtraToolsStatuses:
         monkeypatch.setattr(extra_tools, "get_proxies", lambda: {})
 
         class Response:
+            status_code = 200
             text = "<html><title>Example</title></html>"
             headers = {"Server": "nginx"}
 
