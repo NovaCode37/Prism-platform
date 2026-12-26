@@ -21,9 +21,9 @@
     "apiDocs": "Dokumentacja API",
     "remainingScans": "Pozostałe skany",
     "watchlists": "Watchlists",
-    "getFirefoxExtension": "Get the Firefox extension",
-    "reportIssue": "Report an issue",
-    "starOnGithub": "Star on GitHub",
+    "getFirefoxExtension": "Pobierz rozszerzenie do Firefoksa",
+    "reportIssue": "Zgłoś problem",
+    "starOnGithub": "Dodaj gwiazdkę na GitHubie",
     "toggleMenu": "Przełącz menu",
     "toggleLanguage": "Zmień język",
     "githubRepository": "Repozytorium GitHub",
@@ -410,7 +410,7 @@
       "totalReports": "Suma Zgłoszeń",
       "isp": "Dostawca Internetu (ISP)",
       "usageType": "Typ Użycia",
-      "torExit": "⚠ TOR Exit Node"
+      "torExit": "⚠ Węzeł wyjściowy TOR"
     },
     "shodan": {
       "title": "Shodan",
@@ -513,7 +513,7 @@
       "title": "Surowe Wyniki JSON",
       "show": "Pokaż JSON",
       "hide": "Ukryj JSON",
-      "copyRawJson": "Copy raw JSON"
+      "copyRawJson": "Kopiuj surowy JSON"
     },
     "ai": {
       "title": "Analiza AI OSINT · Nvidia Nemotron",
