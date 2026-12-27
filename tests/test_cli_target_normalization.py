@@ -1,6 +1,7 @@
 import pytest
 
 import cli
+from web import app as web_app
 
 
 @pytest.mark.parametrize(
@@ -73,3 +74,9 @@ def test_cli_scan_normalizes_target_before_running(monkeypatch):
         "modules": None,
         "verbose": False,
     }
+
+
+@pytest.mark.parametrize("target", ["2001:db8::1", "2606:4700:4700::1111", "::1", "::ffff:8.8.8.8"])
+def test_detect_type_ipv6(target):
+    assert cli.detect_type(target) == "ip"
+    assert web_app._detect_type(target) == "ip"

@@ -424,9 +424,18 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
     except Exception:
         pass
 
+def _is_ipv6(target: str) -> bool:
+    import ipaddress
+    try:
+        return ipaddress.ip_address(target).version == 6
+    except ValueError:
+        return False
+
 def _detect_type(target: str) -> str:
     if "@" in target:
         return "email"
+    if _is_ipv6(target):
+        return "ip"
     parts = target.replace("+", "").replace("-", "").replace(" ", "")
     if parts.isdigit():
         return "phone"
