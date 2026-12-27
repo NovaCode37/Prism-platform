@@ -26,6 +26,13 @@ def _parse_received_ip(line: str) -> Optional[str]:
     return None
 
 
+def _address_domain(header: str) -> Optional[str]:
+    # The display name may hold an address of its own, so only the real one counts.
+    angled = re.findall(r'<([^<>]*)>', header)
+    match = re.search(r'@([\w.\-]+)', angled[-1] if angled else header)
+    return match.group(1).lower() if match else None
+
+
 def _geoip(ip: str) -> Dict:
     try:
         proxies = get_proxies()  
@@ -127,11 +134,11 @@ def analyze_headers(raw_headers: str) -> Dict[str, Any]:
 
         flags = []
         if result['from'] and result['reply_to']:
-            from_domain = re.search(r'@([\w.\-]+)', result['from'])
-            reply_domain = re.search(r'@([\w.\-]+)', result['reply_to'])
-            if from_domain and reply_domain and from_domain.group(1) != reply_domain.group(1):
+            from_domain = _address_domain(result['from'])
+            reply_domain = _address_domain(result['reply_to'])
+            if from_domain and reply_domain and from_domain != reply_domain:
                 flags.append({'type': 'REPLY_TO_MISMATCH',
-                               'detail': f"From domain {from_domain.group(1)} != Reply-To {reply_domain.group(1)}"})
+                               'detail': f"From domain {from_domain} != Reply-To {reply_domain}"})
         if result['spf'] in ('fail', 'softfail'):
             flags.append({'type': 'SPF_FAIL', 'detail': f"SPF result: {result['spf']}"})
         if result['dkim'] and result['dkim'] not in ('pass',):

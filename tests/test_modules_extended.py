@@ -1566,3 +1566,25 @@ class TestExtraToolsStatuses:
 
         assert result["status"] == "error"
         assert result["error"] == "site request failed"
+
+
+class TestReplyToMismatch:
+    @staticmethod
+    def _flags(sender, reply_to):
+        from modules.email_header_analyzer import analyze_headers
+        result = analyze_headers(f"From: {sender}\nReply-To: {reply_to}\n")
+        return [f["type"] for f in result["spoofing_flags"]]
+
+    def test_address_in_display_name_is_not_the_sender(self):
+        flags = self._flags('"service@example.com" <a@example.net>', "help@example.com")
+        assert flags == ["REPLY_TO_MISMATCH"]
+
+    def test_unquoted_address_in_display_name(self):
+        flags = self._flags("service@example.com <a@example.net>", "help@example.com")
+        assert flags == ["REPLY_TO_MISMATCH"]
+
+    def test_display_name_does_not_create_a_mismatch(self):
+        assert self._flags('"ana@example.org" <ana@example.com>', "ana@example.com") == []
+
+    def test_domain_case_is_ignored(self):
+        assert self._flags("Ana <ana@Example.COM>", "ana@example.com") == []
