@@ -323,3 +323,29 @@ def test_modules_finds_maigret_through_maigret_bin(monkeypatch, tmp_path):
     rows = {row["name"]: row for row in cli.describe_modules("username")["username"]}
 
     assert rows["maigret"]["found"] is True
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        (["--json", "--html"], ["json", "html"]),
+        (["--json", "--pdf"], ["json", "pdf"]),
+        (["--html", "--pdf"], ["html", "pdf"]),
+    ],
+)
+def test_cli_writes_every_requested_format(monkeypatch, flags, expected):
+    written = []
+
+    async def fake_run_scan(target, scan_type, modules, verbose=False):
+        return {}
+
+    monkeypatch.setattr(cli, "run_scan", fake_run_scan)
+    monkeypatch.setattr(cli, "output_json", lambda results, path=None: written.append(("json", path)))
+    monkeypatch.setattr(cli, "output_html", lambda t, st, r, path=None: written.append(("html", path)))
+    monkeypatch.setattr(cli, "output_pdf", lambda t, st, r, path=None: written.append(("pdf", path)))
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["scan", "example.com", *flags, "-o", "report", "--quiet"])
+
+    assert exc.value.code == 0
+    assert sorted(written) == sorted((fmt, f"report.{fmt}") for fmt in expected)

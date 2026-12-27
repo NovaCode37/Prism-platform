@@ -680,9 +680,9 @@ def main(argv: Optional[List[str]] = None) -> None:
 
         if args.fmt_html:
             output_html(target, scan_type, results, path=get_out_path("html"))
-        elif args.fmt_pdf:
+        if args.fmt_pdf:
             output_pdf(target, scan_type, results, path=get_out_path("pdf"))
-        elif not (args.fmt_graphml or args.fmt_gexf) or args.fmt_json:
+        if args.fmt_json or not formats_requested:
             output_json(results, path=get_out_path("json"))
 
         if not args.quiet:
