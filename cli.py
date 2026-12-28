@@ -488,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     modules_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
 
+    history_p = sub.add_parser("history", help="List the 50 most recent stored scans, newest first")
+    history_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
+
     watch_p = sub.add_parser("watchlist", help="Manage scheduled re-scans")
     watch_p.set_defaults(watch_parser=watch_p)
     watch_sub = watch_p.add_subparsers(dest="watch_command")
@@ -549,6 +552,47 @@ def run_modules(args: argparse.Namespace) -> int:
             else:
                 state = "not set, runs with less data"
             print(f"  {row['name']:<18} {env:<36} {row['key']}, {state}")
+    return 0
+
+
+def _fmt_started(value: Any) -> str:
+    if not value:
+        return "-"
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return str(value)
+
+
+def _cell(value: Any) -> str:
+    return "".join(ch if ch.isprintable() else "?" for ch in str(value or ""))
+
+
+def run_history(args: argparse.Namespace) -> int:
+    from web import app as web_app
+
+    scans = [
+        {
+            "scan_id": s.get("scan_id", ""),
+            "target": s.get("target", ""),
+            "scan_type": s.get("scan_type", ""),
+            "status": s.get("status", ""),
+            "started_at": s.get("started_at", ""),
+        }
+        for s in web_app._list_scans_from_disk()
+    ]
+    if args.fmt_json:
+        print(json.dumps(scans, indent=2, default=str))
+        return 0
+    if not scans:
+        print("No stored scans. Scans run from the dashboard or the API are kept in scan_data/.")
+        return 0
+    print(f"{'ID':<38} {'TARGET':<28} {'TYPE':<9} {'STATUS':<10} STARTED")
+    for s in scans:
+        print(
+            f"{_cell(s['scan_id']):<38} {_cell(s['target'])[:27]:<28} {_cell(s['scan_type']):<9} "
+            f"{_cell(s['status']):<10} {_cell(_fmt_started(s['started_at']))}"
+        )
     return 0
 
 
@@ -617,6 +661,9 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     if args.command == "modules":
         sys.exit(run_modules(args))
+
+    if args.command == "history":
+        sys.exit(run_history(args))
 
     if args.command == "watchlist":
         sys.exit(run_watchlist(args, parser))
