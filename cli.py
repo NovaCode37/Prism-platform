@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import ipaddress
 import json
 import os
 import shutil
@@ -155,9 +156,18 @@ def normalize_target(target: str) -> str:
     return normalized
 
 
+def _is_ipv6(target: str) -> bool:
+    try:
+        return ipaddress.ip_address(target).version == 6
+    except ValueError:
+        return False
+
+
 def detect_type(target: str) -> str:
     if "@" in target and not target.startswith("@"):
         return "email"
+    if _is_ipv6(target):
+        return "ip"
     stripped = target.replace("+", "").replace("-", "").replace(" ", "")
     if stripped.isdigit():
         return "phone"
