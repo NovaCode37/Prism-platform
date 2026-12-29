@@ -1,4 +1,6 @@
 .git
+.codex
+.venv
 .github
 .pytest_cache
 **/__pycache__
@@ -13,6 +15,7 @@ node_modules
 results
 scan_data
 module_cache
+watchlist_data
 
 .env
 .env.*

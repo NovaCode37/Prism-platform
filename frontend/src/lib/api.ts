@@ -15,36 +15,63 @@ function authHeaders(extra: Record<string, string> = {}): Record<string, string>
   return apiKey ? { 'X-API-Key': apiKey, ...extra } : extra;
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  let r: Response;
+async function request(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  const json = body !== undefined && !multipart;
+  let response: Response;
   try {
-    r = await fetch(apiUrl(path), {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
+    response = await fetch(apiUrl(path), {
+      method,
+      signal,
+      headers: authHeaders(json ? { 'Content-Type': 'application/json' } : {}),
+      body: multipart ? body : json ? JSON.stringify(body) : undefined,
     });
-  } catch (e) {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     throw new Error(`Cannot reach backend at ${backendLabel()} - is it running?`);
   }
-  const text = await r.text();
-  if (!r.ok) {
-    let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
+  if (!response.ok) {
+    let detail = response.statusText;
+    try {
+      const payload = await response.json();
+      const reason = payload?.detail ?? payload?.error;
+      if (typeof reason === 'string') detail = reason;
+      if (Array.isArray(reason)) {
+        const messages = reason.map(item => item?.msg).filter(message => typeof message === 'string');
+        if (messages.length) detail = messages.join(', ');
+      }
+    } catch {
+      // Fall back to the HTTP status for non-JSON responses from proxies.
+    }
+    throw new Error(`HTTP ${response.status}${detail ? ': ' + detail.slice(0, 200) : ''}`);
   }
+  return response;
+}
+
+async function jsonRequest<T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await request(path, method, body, signal);
   try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`Invalid JSON from server: ${text.slice(0, 120)}`);
+    return await response.json() as T;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error('Invalid JSON from server');
   }
+}
+
+function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return jsonRequest<T>(path, 'GET', undefined, signal);
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return jsonRequest<T>(path, 'POST', body);
 }
 
 export async function startScan(target: string, scan_type: ScanType, modules: string[], force_refresh = false): Promise<{ scan_id: string }> {
   return post('/api/scan', { target, scan_type, modules, force_refresh });
 }
 
-export async function getScan(id: string): Promise<ScanMeta & { results: ScanResults }> {
-  return get(`/api/scan/${id}`);
+export function getScan(id: string, signal?: AbortSignal): Promise<ScanMeta & { results: ScanResults }> {
+  return get(`/api/scan/${id}`, signal);
 }
 
 export async function scanUrl(url: string): Promise<UrlScanResult> {
@@ -66,8 +93,7 @@ export async function searchDarkweb(query: string): Promise<DarkWebResult> {
 export async function decodeQr(file: File): Promise<QrResult> {
   const fd = new FormData();
   fd.append('file', file);
-  const r = await fetch(apiUrl('/api/qr-decode'), { method: 'POST', headers: authHeaders(), body: fd });
-  return r.json();
+  return post('/api/qr-decode', fd);
 }
 
 export async function analyzeHeaders(headers: string): Promise<HeaderAnalysisResult> {
@@ -77,8 +103,7 @@ export async function analyzeHeaders(headers: string): Promise<HeaderAnalysisRes
 export async function extractMetadata(file: File): Promise<MetaResult> {
   const fd = new FormData();
   fd.append('file', file);
-  const r = await fetch(apiUrl('/api/metadata'), { method: 'POST', headers: authHeaders(), body: fd });
-  return r.json();
+  return post('/api/metadata', fd);
 }
 
 export async function generateAiSummary(scan_id: string): Promise<{ summary: string; model: string; error?: string }> {
@@ -90,13 +115,11 @@ export async function sendAiChat(scan_id: string, message: string): Promise<{ re
 }
 
 export async function getMapData(scanId: string): Promise<unknown> {
-  const r = await fetch(apiUrl(`/api/scan/${scanId}/map`), { headers: authHeaders() });
-  return r.json();
+  return get(`/api/scan/${scanId}/map`);
 }
 
 export async function getGraphData(scanId: string): Promise<unknown> {
-  const r = await fetch(apiUrl(`/api/scan/${scanId}/graph`), { headers: authHeaders() });
-  return r.json();
+  return get(`/api/scan/${scanId}/graph`);
 }
 
 export function getUsage(): Promise<UsageData> {
@@ -119,109 +142,38 @@ export type ScanListItem = {
   started_at: string;
 };
 
-export async function listScans(): Promise<ScanListItem[]> {
-  const r = await fetch(apiUrl('/api/scans'), { headers: authHeaders() });
-  if (!r.ok) return [];
-  return r.json();
-}
-
-export async function clearScans(): Promise<{ deleted: number }> {
-  const r = await fetch(apiUrl('/api/scans'), {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-
-  if (!r.ok) {
-    throw new Error('Failed to clear scan history');
+export async function listScans(signal?: AbortSignal): Promise<ScanListItem[]> {
+  const items = await get<ScanListItem[]>('/api/scans', signal);
+  if (!Array.isArray(items) || items.some(item => typeof item?.scan_id !== 'string'
+      || typeof item.target !== 'string' || typeof item.scan_type !== 'string')) {
+    throw new Error('Invalid scan history from server');
   }
-
-  return r.json();
+  return items;
 }
 
+export function clearScans(): Promise<{ deleted: number }> {
+  return jsonRequest('/api/scans', 'DELETE');
+}
 
 export async function fetchReportBlob(scanId: string, format: 'html' | 'pdf', lang?: string): Promise<Blob> {
   const suffix = format === 'pdf' ? '/pdf' : '';
   const q = lang ? `?lang=${encodeURIComponent(lang)}` : '';
-  const r = await fetch(apiUrl(`/api/scan/${scanId}/report${suffix}${q}`), { headers: authHeaders() });
-  if (!r.ok) {
-    const text = await r.text();
-    let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
-  }
-  return r.blob();
+  const response = await request(`/api/scan/${scanId}/report${suffix}${q}`, 'GET');
+  return response.blob();
 }
 
 export async function fetchGraphExport(scanId: string, fmt: 'graphml' | 'gexf'): Promise<Blob> {
-  const r = await fetch(apiUrl(`/api/scan/${scanId}/graph/export?fmt=${fmt}`), { headers: authHeaders() });
-  if (!r.ok) {
-    const text = await r.text();
-    let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
-  }
-  return r.blob();
+  const response = await request(`/api/scan/${scanId}/graph/export?fmt=${fmt}`, 'GET');
+  return response.blob();
 }
 
-async function get<T>(path: string): Promise<T> {
-  let r: Response;
-  try {
-    r = await fetch(apiUrl(path), { headers: authHeaders() });
-  } catch {
-    throw new Error(`Cannot reach backend at ${backendLabel()} - is it running?`);
+export async function listWatchlists(signal?: AbortSignal): Promise<{ watchlists: Watchlist[] }> {
+  const data = await get<{ watchlists: Watchlist[] }>('/api/watchlist', signal);
+  if (!Array.isArray(data?.watchlists) || data.watchlists.some(item => typeof item?.id !== 'string'
+      || typeof item.target !== 'string' || !Array.isArray(item.alerts))) {
+    throw new Error('Invalid watchlist data from server');
   }
-  const text = await r.text();
-  if (!r.ok) {
-    let detail = text.slice(0, 200);
-    try {
-      const body = JSON.parse(text);
-      detail = body?.detail ?? body?.error ?? detail;
-    } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`Invalid JSON from server: ${text.slice(0, 120)}`);
-  }
-}
-
-async function del(path: string): Promise<void> {
-  const r = await fetch(apiUrl(path), { method: 'DELETE', headers: authHeaders() });
-  if (!r.ok) {
-    const text = await r.text();
-    let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
-  }
-}
-
-async function patch<T>(path: string, body: unknown): Promise<T> {
-  let r: Response;
-  try {
-    r = await fetch(apiUrl(path), {
-      method: 'PATCH',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new Error(`Cannot reach backend at ${backendLabel()} - is it running?`);
-  }
-  const text = await r.text();
-  if (!r.ok) {
-    let detail = text.slice(0, 200);
-    try { detail = JSON.parse(text)?.detail ?? detail; } catch {}
-    throw new Error(`HTTP ${r.status}: ${detail}`);
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`Invalid JSON from server: ${text.slice(0, 120)}`);
-  }
-}
-
-export function listWatchlists(): Promise<{ watchlists: Watchlist[] }> {
-  return get('/api/watchlist');
+  return data;
 }
 
 export function createWatchlist(body: {
@@ -234,12 +186,12 @@ export function createWatchlist(body: {
   return post('/api/watchlist', body);
 }
 
-export function deleteWatchlist(id: string): Promise<void> {
-  return del(`/api/watchlist/${id}`);
+export async function deleteWatchlist(id: string): Promise<void> {
+  await request(`/api/watchlist/${id}`, 'DELETE');
 }
 
 export function setWatchlistPaused(id: string, paused: boolean): Promise<Watchlist> {
-  return patch(`/api/watchlist/${id}`, { paused });
+  return jsonRequest(`/api/watchlist/${id}`, 'PATCH', { paused });
 }
 
 export function testWebhook(webhook_url: string): Promise<{ ok: boolean; url: string }> {

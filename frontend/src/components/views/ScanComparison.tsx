@@ -30,21 +30,26 @@ export function ScanComparison({ scanIdA, scanIdB, onBack }: Props) {
   const [showUnchanged, setShowUnchanged] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       setLoading(true);
       setError(false);
       try {
-        const [a, b] = await Promise.all([getScan(scanIdA), getScan(scanIdB)]);
-        if (cancelled) return;
-        setScanA(a as FullScan);
-        setScanB(b as FullScan);
+        const [a, b] = await Promise.all([getScan(scanIdA, signal), getScan(scanIdB, signal)]);
+        if (signal.aborted) return;
+        if ([a, b].some(scan => scan.status !== 'completed' || !scan.results || typeof scan.results !== 'object')) {
+          setError(true);
+        } else {
+          setScanA(a);
+          setScanB(b);
+        }
       } catch {
-        if (!cancelled) setError(true);
+        if (!signal.aborted) setError(true);
       }
-      if (!cancelled) setLoading(false);
+      if (!signal.aborted) setLoading(false);
     })();
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [scanIdA, scanIdB]);
 
   if (loading) {

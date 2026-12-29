@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export function useTheme() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [mounted, setMounted] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'dark';
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('theme'); } catch {}
+    return saved === 'light' || saved === 'dark'
+      ? saved : (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  });
 
   useEffect(() => {
-    const saved = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    const initial = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-    
-    setTheme(initial);
-    document.documentElement.setAttribute('data-theme', initial);
-    setMounted(true);
-  }, []);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const toggleTheme = useCallback(() => {
     const newTheme = theme === 'dark' ? 'light' : 'dark';
     setTheme(newTheme);
-    localStorage.setItem('theme', newTheme);
+    try { localStorage.setItem('theme', newTheme); } catch {}
     document.documentElement.setAttribute('data-theme', newTheme);
   }, [theme]);
 
@@ -33,5 +33,5 @@ export function useTheme() {
     return () => window.removeEventListener('keydown', onKey);
   }, [theme, toggleTheme]);
 
-  return { theme, toggleTheme, mounted };
+  return { theme, toggleTheme };
 }

@@ -1416,7 +1416,12 @@ class TestExtraToolsStatuses:
                 creation_date=None,
                 expiration_date=None,
                 updated_date=None,
-                name_servers=["NS1.EXAMPLE.COM"],
+                name_servers=[
+                    " NS1.EXAMPLE.COM. 192.0.2.1 2001:db8::1",
+                    "NS2.EXAMPLE.COM.",
+                    "ns1.example.com",
+                    "   ", None, ".",
+                ],
                 status=["active"],
                 emails=["admin@example.com"],
             )),
@@ -1429,6 +1434,7 @@ class TestExtraToolsStatuses:
         assert result["error"] is None
         assert result["registrar"] == "Example Registrar"
         assert result["whois_status"] == ["active"]
+        assert result["name_servers"] == ["ns1.example.com", "ns2.example.com"]
 
     def test_whois_exception_is_error(self, monkeypatch):
         from types import SimpleNamespace

@@ -23,6 +23,20 @@ def _expected_permalink(url: str) -> str:
     return f"https://www.virustotal.com/gui/url/{encoded}"
 
 
+def test_unfinished_analysis_is_an_error_with_permalink(monkeypatch):
+    monkeypatch.setattr(url_scanner, "VIRUSTOTAL_API_KEY", "fixture")
+    monkeypatch.setattr(url_scanner.time, "sleep", lambda seconds: None)
+    submitted = MockResponse(payload={"data": {"id": "test"}})
+    pending = MockResponse(payload={"data": {"attributes": {"status": "queued"}}})
+    monkeypatch.setattr(requests, "post", lambda *a, **k: submitted)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pending)
+    result = url_scanner.URLScanner().scan("https://example.test")
+    assert result["status"] == "error"
+    assert result["status_reason"] == result["error"]
+    assert "timed out" in result["error"]
+    assert result["permalink"] == _expected_permalink("https://example.test")
+
+
 def test_scan_clean_result(monkeypatch):
     monkeypatch.setattr(url_scanner, "VIRUSTOTAL_API_KEY", "test-key")
 

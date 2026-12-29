@@ -6,6 +6,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.14.0] — 2026-12-29
+
+### Added
+- `python cli.py history` lists the 50 newest dashboard and API scans on disk across all owners. Use `--json` to export the list (#581).
+- [Release Compose](docker-compose.release.yml) runs the versioned GHCR image on AMD64 and ARM64 hosts without a local build. Separate volumes keep history, schedules, cache and reports across container replacements.
+- The version badge in the dashboard opens the matching release notes. The page title, social previews, software metadata, API, CLI and HTML/PDF report footers now use the release version.
+
+### Changed
+- The source-build Compose file also persists scans, schedules and the module cache. It retains the existing host directory for reports.
+- The server generates web reports on demand and cleans up temporary downloads. It also removes expired cache files without waiting for another lookup (#575).
+- The frontend includes translation fixes and checks for untranslated strings (#577). Component tests now cover failed loads, interrupted connections and recovery from rendering errors (#571).
+- Release checks run the two Python environments sequentially. The publication workflow starts the registry image with the release Compose file and compares the frontend and API versions.
+
+### Fixed
+- Pasted URLs and usernames are normalized consistently. The CLI recognizes IPv6 input and writes every requested export format (#578, #583).
+- Progress survives a reconnect or a second viewer. If a socket stalls, the dashboard switches to HTTP polling. Switching views cancels stale reads.
+- History now distinguishes failed requests from empty lists and shows interrupted or damaged scans as errors. Clearing history preserves running jobs and other users' entries.
+- Comparisons require complete results. A failed module refresh keeps the previous data, and refresh polling stays within the normal per-viewer request limit.
+- Provider errors are distinguished from empty results. This covers GitHub profiles, WHOIS labels, Telegram responses, partial Maigret results and unfinished URL analysis. Transient failures in more keyless providers are retried (#570, #576, #586, #587).
+- Diagnostic messages omit sensitive transport details in new and previously stored results (#582). Malformed AI replies fall back to the next configured provider.
+- Watchlist writes are atomic. Paused entries ignore late results and failed checks preserve the previous baseline. One malformed entry no longer stops the scheduler.
+- Webhook tests report failed delivery and non-success HTTP responses. The configured cross-origin policy supports pausing and deleting entries and clearing history.
+
+### Upgrade notes
+- **Back up data before recreating an older container.** Files stored in a container's writable layer need to be copied into the new volumes. Keep your existing `.env` and Compose project name. Follow the [upgrade and rollback guide](docs/DOCKER_UPGRADE.md).
+- The prebuilt Compose file binds to `127.0.0.1:8080` by default. Keep your existing routing if your reverse proxy runs in another container. Custom frontend base paths still require a source build.
+
+[Full comparison with 2.13.2](https://github.com/NovaCode37/Prism-platform/compare/v2.13.2...v2.14.0)
+
+---
+
 ## [2.13.2] — 2026-12-11
 
 ### Fixed

@@ -89,9 +89,6 @@ class URLScanner:
             except Exception as exc:
                 return annotate(result, ERROR, str(exc))
 
-        result["status"] = "timeout"
-        result["status_reason"] = "Analysis timed out - try checking VirusTotal directly"
-        result["error"] = result["status_reason"]
         url_id = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
         result["permalink"] = f"https://www.virustotal.com/gui/url/{url_id}"
-        return result
+        return annotate(result, ERROR, "Analysis timed out - try checking VirusTotal directly")

@@ -31,6 +31,13 @@ try {
   assert.equal(normalizeScanTarget(' User@Example.COM '), 'user@example.com');
   assert.equal(normalizeScanTarget('+1 555 000 0000'), '+1 555 000 0000');
   assert.equal(normalizeScanTarget('@MixedCaseUser'), '@MixedCaseUser');
+  assert.equal(normalizeScanTarget('@Mixed.Case'), '@Mixed.Case');
+  assert.equal(normalizeScanTarget('@Mixed.Case', 'username'), 'Mixed.Case');
+  assert.equal(normalizeScanTarget('https://www.Example.test:443/a?query=test#fragment', 'domain'), 'www.example.test');
+  assert.equal(normalizeScanTarget('https://name:pass@example.test'), '');
+  assert.equal(normalizeScanTarget('https://'), '');
+  assert.equal(normalizeScanTarget('https://[2001:db8::1]:443/'), '2001:db8::1');
+  assert.equal(detectScanType('::ffff:192.0.2.1'), 'ip');
 
   assert.equal(
     normalizeScanTarget('https://example.com:8443/path/to/resource'),

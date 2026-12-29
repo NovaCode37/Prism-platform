@@ -13,6 +13,8 @@ are classified heuristically from their legacy ``error`` field by
 
 from typing import Any, Dict, Optional
 
+from modules.diagnostics import safe_reason
+
 # Module ran successfully and returned data.
 OK = "ok"
 # A prerequisite is missing (e.g. no API key configured) - not a failure.
@@ -33,7 +35,6 @@ _RATE_LIMIT_HINTS = (
     "429",
     "too many requests",
     "quota",
-    "exceeded",
 )
 _SKIPPED_HINTS = (
     "api key",
@@ -73,7 +74,8 @@ def reason_for(result: Any) -> Optional[str]:
     """Return a human-readable explanation for a non-OK status, if any."""
     if not isinstance(result, dict):
         return None
-    return result.get("status_reason") or result.get("error")
+    reason = result.get("status_reason") or result.get("error")
+    return safe_reason(reason) if reason else None
 
 
 def status_notice(result: Any) -> Optional[str]:
@@ -115,6 +117,7 @@ def annotate(result: Dict[str, Any], status: str, reason: Optional[str] = None) 
     """
     result["status"] = status
     if reason is not None:
+        reason = safe_reason(reason)
         result["status_reason"] = reason
     if status == ERROR:
         if reason is not None:

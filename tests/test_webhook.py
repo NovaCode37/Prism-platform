@@ -38,11 +38,14 @@ def _stub_httpx_client(monkeypatch, app_mod, fake_post=None):
         def send(self, request, follow_redirects=None):
             settings["request"] = request
             if fake_post is not None:
-                return fake_post(
+                response = fake_post(
                     request["url"], json=request["json"], headers=request["headers"],
                     timeout=settings["timeout"],
                     allow_redirects=follow_redirects,
                 )
+                if response is not None:
+                    return response
+            return app_mod.httpx.Response(204)
 
     monkeypatch.setattr(app_mod.httpx, "Client", FakeClient)
     return settings
@@ -181,7 +184,7 @@ class TestTestWebhookEndpoint:
         from fastapi.testclient import TestClient
 
         monkeypatch.setattr(security, "_API_KEYS", ["test-key"])
-        monkeypatch.setattr("socket.gethostbyname", lambda h: "93.184.216.34")
+        monkeypatch.setattr(app_mod, "_resolve_all_public", lambda host: "93.184.216.34")
         _stub_httpx_client(monkeypatch, app_mod, fake_post)
         return TestClient(app_mod.app, raise_server_exceptions=True)
 
@@ -201,6 +204,23 @@ class TestTestWebhookEndpoint:
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
         assert captured["json"]["event"] == "watchlist_test"
+
+    @pytest.mark.parametrize("status", [None, 503])
+    def test_delivery_transport_and_http_failures(self, monkeypatch, status):
+        import httpx
+
+        def fake_post(*a, **k):
+            if status is None:
+                raise httpx.ConnectError("private connection details")
+            return httpx.Response(status)
+
+        client = self._client(monkeypatch, fake_post)
+        response = client.post("/api/watchlist/test-webhook", headers={"X-API-Key": "test-key"},
+                               json={"webhook_url": "https://example.test/fixture"})
+        assert response.status_code == 502
+        assert "private connection details" not in response.text
+        if status:
+            assert "HTTP 503" in response.json()["error"]
 
     def test_rejects_private_url(self, monkeypatch):
         from web import app as app_mod

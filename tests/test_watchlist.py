@@ -36,6 +36,33 @@ def test_change_produces_alert(wl):
     assert alert["removed"] == []
 
 
+def test_error_and_late_result_keep_last_successful_run(wl):
+    wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
+    wl.record_run(wid, {"value": "a"})
+    wl.mark_error(wid)
+    wl.set_paused(wid, "alice", True)
+    assert wl.record_run(wid, {"value": "b"}) is None
+    entry = wl.get_watchlist(wid)
+    assert entry["paused"] and entry["last_status"] == "error"
+    assert entry["run_count"] == 1 and not entry["alerts"]
+    wl.set_paused(wid, "alice", False)
+    assert wl.record_run(wid, {"value": "c"})["removed"] == ["value=a"]
+
+
+def test_failed_write_preserves_previous_snapshot(wl, tmp_path, monkeypatch):
+    wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
+
+    def fail(*args):
+        raise OSError("disk unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wl.os, "replace", fail)
+        with pytest.raises(OSError):
+            wl.set_paused(wid, "alice", True)
+    assert not wl.get_watchlist(wid)["paused"]
+    assert [path.name for path in tmp_path.iterdir()] == [f"{wid}.json"]
+
+
 def test_no_change_no_alert(wl):
     entry = wl.create_watchlist("alice", "example.com", "domain", ["shodan"], 24)
     payload = {"shodan": {"open_ports": [80, 443]}}

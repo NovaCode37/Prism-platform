@@ -68,6 +68,8 @@ def test_search_stops_a_hanging_maigret(monkeypatch):
     elapsed = time.time() - started
 
     assert elapsed < 10
+    assert result["status"] == "error"
+    assert result["status_reason"] == result["error"]
     assert result["error"]
     assert "1s" in result["error"]
     assert result["accounts"] == []
@@ -101,7 +103,40 @@ def test_search_reads_output_when_maigret_finishes(monkeypatch):
     result = wrapper.search("testuser")
 
     assert result["error"] is None
+    assert result["status"] == "ok"
     assert result["total_found"] == 0
+
+
+def test_runtime_limit_keeps_valid_partial_output(monkeypatch, tmp_path):
+    import json
+    from pathlib import Path
+    import modules.maigret_wrapper as mw
+
+    def partial(cmd, **kwargs):
+        output = Path(cmd[cmd.index("--json") + 1])
+        data = {"sites": {"fixture": {"status": {"status": "Claimed"}, "url_user": "https://example.test/"}}}
+        output.write_text(json.dumps(data), encoding="utf-8")
+        return _HangingProcess()
+
+    monkeypatch.setattr(mw, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(mw.subprocess, "Popen", partial)
+    result = _wrapper(monkeypatch).search("fixture", max_runtime=1)
+    assert result["status"] == "error"
+    assert "1s" in result["status_reason"]
+    assert result["total_found"] == 1
+    assert result["accounts"][0]["site"] == "fixture"
+
+
+def test_process_error_is_not_an_empty_success(monkeypatch):
+    import modules.maigret_wrapper as mw
+
+    def fail(*args, **kwargs):
+        raise OSError("fixture process error")
+
+    monkeypatch.setattr(mw.subprocess, "Popen", fail)
+    result = _wrapper(monkeypatch).search("fixture")
+    assert result["status"] == "error"
+    assert result["error"] == result["status_reason"]
 
 
 # --- MODULE_PROXY reaches maigret (#344) ---

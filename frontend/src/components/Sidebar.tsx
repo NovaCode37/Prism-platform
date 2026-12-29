@@ -1,8 +1,9 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Loader2, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trash2, History, GitCompare, X } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import { listScans, clearScans, type ScanListItem } from '@/lib/api';
+import { normalizeScanTarget } from '@/lib/scan-target';
 import type { ScanType } from '@/lib/types';
 
 const TYPE_COLOR: Record<ScanType, string> = {
@@ -62,21 +63,26 @@ interface Props {
 
 function useRecentScans() {
   const KEY = 'prism_recent_scans';
-  const [recents, setRecents] = useState<RecentScan[]>([]);
-
-  useEffect(() => {
-    try { setRecents(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch {}
-  }, []);
+  const [recents, setRecents] = useState<RecentScan[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (Array.isArray(saved)) {
+        return saved.filter(item => typeof item?.target === 'string' && SCAN_TYPES.includes(item.type)).slice(0, 6);
+      }
+    } catch {}
+    return [];
+  });
 
   const add = (target: string, type: ScanType) => {
-    setRecents(prev => {
-      const next = [{ target, type, ts: Date.now() }, ...prev.filter(r => r.target !== target)].slice(0, 6);
-      localStorage.setItem(KEY, JSON.stringify(next));
-      return next;
-    });
+    const next = [{ target, type, ts: Date.now() }, ...recents.filter(r => r.target !== target)].slice(0, 6);
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+    setRecents(next);
   };
 
-  const clear = () => { localStorage.removeItem(KEY); setRecents([]); };
+  const clear = () => {
+    try { localStorage.removeItem(KEY); } catch {}
+    setRecents([]);
+  };
 
   return { recents, add, clear };
 }
@@ -92,6 +98,8 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<ScanListItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyRequest = useRef<AbortController | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
   const { recents, add: addRecent, clear: clearRecents } = useRecentScans();
@@ -104,37 +112,48 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
     return () => clearInterval(iv);
   }, []);
 
-  const fetchHistory = async () => {
+  useEffect(() => () => historyRequest.current?.abort(), []);
+
+  const fetchHistory = useCallback(async () => {
+    historyRequest.current?.abort();
+    const request = new AbortController();
+    historyRequest.current = request;
     setHistoryLoading(true);
+    setHistoryError('');
     try {
-      const items = await listScans();
+      const items = await listScans(request.signal);
+      if (request.signal.aborted) return;
       setHistory(items);
-    } catch {
-      setHistory([]);
+      setCompareSelection(prev => prev.filter(id => items.some(item => item.scan_id === id && item.status === 'completed')));
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setCompareSelection([]);
+        setHistoryError(error instanceof Error ? error.message : t('common.error'));
+      }
+    } finally {
+      if (!request.signal.aborted) setHistoryLoading(false);
     }
-    setHistoryLoading(false);
-  };
+  }, [t]);
 
   const handleClearHistory = async () => {
-  const confirmed = window.confirm(
-    'Are you sure you want to clear your scan history?'
-  );
-
-  if (!confirmed) return;
-
-  try {
-    await clearScans();
-    await fetchHistory();
-  } catch (err) {
-    console.error(err);
-    alert('Failed to clear scan history');
-  }
-};
+    if (!window.confirm(t('sidebar.clearHistory') + '?')) return;
+    historyRequest.current?.abort();
+    setHistoryLoading(true);
+    setCompareSelection([]);
+    try {
+      await clearScans();
+      await fetchHistory();
+    } catch (error) {
+      setHistoryLoading(false);
+      setHistoryError(error instanceof Error ? error.message : t('common.error'));
+    }
+  };
 
   const toggleHistory = () => {
     const next = !showHistory;
     setShowHistory(next);
     if (next) fetchHistory();
+    else historyRequest.current?.abort();
   };
 
   const prevRunning = useRef(isRunning);
@@ -155,7 +174,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   useEffect(() => {
     if (prevRunning.current && !isRunning && showHistory) fetchHistory();
     prevRunning.current = isRunning;
-  }, [isRunning, showHistory]);
+  }, [isRunning, showHistory, fetchHistory]);
 
   const toggleCompareSelect = (id: string) => {
     setCompareSelection(prev =>
@@ -174,9 +193,10 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (target.trim() && !isRunning) {
-      addRecent(target.trim(), scanType);
-      onScan(target.trim(), scanType, modules);
+    const normalized = normalizeScanTarget(target, scanType);
+    if (normalized && !isRunning && !isStarting && modules.length) {
+      addRecent(normalized, scanType);
+      onScan(normalized, scanType, modules);
     }
   };
 
@@ -274,7 +294,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
         <button
           type="submit"
-          disabled={!target.trim() || isRunning || isStarting || modules.length === 0}
+          disabled={!normalizeScanTarget(target, scanType) || isRunning || isStarting || modules.length === 0}
           className="btn-primary mt-1"
         >
           {(isRunning || isStarting) ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
@@ -368,6 +388,8 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
             {historyLoading ? (
               <div className="flex justify-center py-2"><Loader2 size={14} className="spin text-text-3" /></div>
+            ) : historyError ? (
+              <div role="alert" className="text-[11px] text-red break-words">{historyError}</div>
             ) : history.length === 0 ? (
               <div className="text-[10px] text-text-3 opacity-40 italic">{t('sidebar.noHistory')}</div>
             ) : (
@@ -377,8 +399,9 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
                   return (
                     <button
                       key={h.scan_id}
+                      disabled={compareMode && h.status !== 'completed'}
                       onClick={() => compareMode ? toggleCompareSelect(h.scan_id) : onLoadScan?.(h.scan_id)}
-                      className={`flex items-center gap-2 w-full text-left px-2 py-1.5 rounded transition-colors group ${
+                      className={`flex items-center gap-2 w-full text-left px-2 py-1.5 rounded transition-colors group disabled:opacity-40 disabled:cursor-not-allowed ${
                         selected ? 'bg-purple/15 border border-purple/30' : 'hover:bg-surface-3'
                       }`}
                     >

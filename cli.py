@@ -15,6 +15,7 @@ if _PROJECT_ROOT not in sys.path:
 
 import config
 from config import PRISM_VERSION
+from modules.targets import detect_type, normalize_target, prepare_target
 
 __version__ = PRISM_VERSION
 
@@ -136,40 +137,12 @@ def describe_modules(scan_type: Optional[str] = None) -> Dict[str, List[Dict[str
     return out
 
 
-def normalize_target(target: str) -> str:
-    normalized = target.strip()
-    if normalized.lower().startswith("mailto:"):
-        normalized = normalized[7:].strip()
-        q_pos = normalized.find("?")
-        if q_pos != -1:
-            normalized = normalized[:q_pos].strip()
-    scheme_sep = normalized.find("://")
-    if scheme_sep != -1 and normalized[:scheme_sep].lower() in {"http", "https"}:
-        normalized = normalized[scheme_sep + 3:]
-    normalized = normalized.rstrip("/")
+def _parse_target(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[str, str]:
+    try:
+        return prepare_target(args.target, args.scan_type or "auto")
+    except ValueError as exc:
+        parser.error(str(exc))
 
-    if "@" in normalized and not normalized.startswith("@"):
-        return normalized.lower()
-    if "." in normalized and not any(ch.isspace() for ch in normalized):
-        return normalized.lower()
-    return normalized
-
-
-def detect_type(target: str) -> str:
-    if "@" in target and not target.startswith("@"):
-        return "email"
-    stripped = target.replace("+", "").replace("-", "").replace(" ", "")
-    if stripped.isdigit():
-        return "phone"
-    t = target.lstrip("@")
-    if t.startswith("t.me/") or t.startswith("telegram.me/"):
-        return "telegram"
-    if "." in target:
-        segs = target.split(".")
-        if len(segs) == 4 and all(s.isdigit() for s in segs):
-            return "ip"
-        return "domain"
-    return "username"
 
 
 async def run_scan(
@@ -380,13 +353,17 @@ async def run_scan(
 
 
 async def _invoke(func, *args, **kwargs) -> Any:
+    from modules.diagnostics import clean_diagnostics, safe_reason
+
     try:
         if asyncio.iscoroutinefunction(func):
-            return await func(*args, **kwargs)
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, lambda: func(*args, **kwargs))
+            result = await func(*args, **kwargs)
+        else:
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, lambda: func(*args, **kwargs))
+        return clean_diagnostics(result)
     except Exception as exc:
-        return {"error": str(exc)}
+        return {"error": safe_reason(exc)}
 
 
 def _serialisable(results: Dict[str, Any]) -> Dict[str, Any]:
@@ -488,6 +465,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     modules_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
 
+    history_p = sub.add_parser("history", help="List the 50 most recent stored scans, newest first")
+    history_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
+
     watch_p = sub.add_parser("watchlist", help="Manage scheduled re-scans")
     watch_p.set_defaults(watch_parser=watch_p)
     watch_sub = watch_p.add_subparsers(dest="watch_command")
@@ -552,6 +532,47 @@ def run_modules(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fmt_started(value: Any) -> str:
+    if not value:
+        return "-"
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return str(value)
+
+
+def _cell(value: Any) -> str:
+    return "".join(ch if ch.isprintable() else "?" for ch in str(value or ""))
+
+
+def run_history(args: argparse.Namespace) -> int:
+    from web import app as web_app
+
+    scans = [
+        {
+            "scan_id": s.get("scan_id", ""),
+            "target": s.get("target", ""),
+            "scan_type": s.get("scan_type", ""),
+            "status": s.get("status", ""),
+            "started_at": s.get("started_at", ""),
+        }
+        for s in web_app._list_scans_from_disk()
+    ]
+    if args.fmt_json:
+        print(json.dumps(scans, indent=2, default=str))
+        return 0
+    if not scans:
+        print("No stored scans. Scans run from the dashboard or the API are kept in scan_data/.")
+        return 0
+    print(f"{'ID':<38} {'TARGET':<28} {'TYPE':<9} {'STATUS':<10} STARTED")
+    for s in scans:
+        print(
+            f"{_cell(s['scan_id']):<38} {_cell(s['target'])[:27]:<28} {_cell(s['scan_type']):<9} "
+            f"{_cell(s['status']):<10} {_cell(_fmt_started(s['started_at']))}"
+        )
+    return 0
+
+
 def run_watchlist(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     from web import watchlist as wl
 
@@ -579,8 +600,7 @@ def run_watchlist(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         return 0
 
     if command == "add":
-        target = normalize_target(args.target)
-        scan_type = args.scan_type or detect_type(target)
+        target, scan_type = _parse_target(args, parser)
         modules = [m.strip() for m in args.modules.split(",") if m.strip()] if args.modules else None
         interval = max(1.0, min(float(args.interval), 24 * 30))
         entry = wl.create_watchlist(wl.ANONYMOUS, target, scan_type, modules, interval, args.webhook)
@@ -618,12 +638,20 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.command == "modules":
         sys.exit(run_modules(args))
 
+    if args.command == "history":
+        try:
+            sys.exit(run_history(args))
+        except OSError:
+            parser.exit(1, "Scan history is unavailable. Check directory access.\n")
+
     if args.command == "watchlist":
-        sys.exit(run_watchlist(args, parser))
+        try:
+            sys.exit(run_watchlist(args, parser))
+        except OSError:
+            parser.exit(1, "Watchlist storage is unavailable. Check directory access and free space.\n")
 
     if args.command == "scan":
-        target = normalize_target(args.target)
-        scan_type = args.scan_type or detect_type(target)
+        target, scan_type = _parse_target(args, parser)
         modules = [m.strip() for m in args.modules.split(",") if m.strip()] if args.modules else None
 
         if modules:
@@ -680,9 +708,9 @@ def main(argv: Optional[List[str]] = None) -> None:
 
         if args.fmt_html:
             output_html(target, scan_type, results, path=get_out_path("html"))
-        elif args.fmt_pdf:
+        if args.fmt_pdf:
             output_pdf(target, scan_type, results, path=get_out_path("pdf"))
-        elif not (args.fmt_graphml or args.fmt_gexf) or args.fmt_json:
+        if args.fmt_json or not formats_requested:
             output_json(results, path=get_out_path("json"))
 
         if not args.quiet:

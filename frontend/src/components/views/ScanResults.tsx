@@ -519,6 +519,7 @@ export function ScanResults({ scan, onHome }: Props) {
   const [reportLoading, setReportLoading] = useState<'html' | 'pdf' | null>(null);
   const [localResults, setLocalResults] = useState<ScanResults>(scan.results);
   const [refreshingModules, setRefreshingModules] = useState<Record<string, boolean>>({});
+  const refreshRequest = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const r = localResults;
@@ -533,24 +534,38 @@ export function ScanResults({ scan, onHome }: Props) {
   useEffect(() => {
     setLocalResults(scan.results);
     setRefreshingModules({});
+    return () => {
+      refreshRequest.current?.abort();
+      refreshRequest.current = null;
+    };
   }, [scan.id, scan.results]);
 
   const isRefreshing = (module: string) => Boolean(refreshingModules[module]);
 
   const refreshModule = async (module: string, keys: string[] = [module]) => {
-    if (isRefreshing(module)) return;
+    if (refreshRequest.current) {
+      showToast(i18n('toolPanels.running'));
+      return;
+    }
+    const request = new AbortController();
+    refreshRequest.current = request;
     setRefreshingModules(prev => ({ ...prev, [module]: true }));
     try {
       const { scan_id } = await startScan(scan.target, scan.scan_type as ScanType, [module], true);
       let done: { status: string; results: ScanResults; error?: string } | null = null;
       for (let i = 0; i < 90; i += 1) {
-        await new Promise(res => setTimeout(res, 1500));
-        const d = await getScan(scan_id) as unknown as { status: string; results: ScanResults; error?: string };
+        await new Promise(res => setTimeout(res, 2500));
+        if (request.signal.aborted) return;
+        const d = await getScan(scan_id, request.signal) as unknown as { status: string; results: ScanResults; error?: string };
         if (d.status === 'completed') { done = d; break; }
         if (d.status === 'failed' || d.status === 'error') throw new Error(d.error || 'Module refresh failed');
       }
       if (!done) throw new Error('Module refresh timed out');
       const src = done.results as unknown as Record<string, unknown>;
+      if (!src || !keys.some(key => src[key] != null)) throw new Error('No result returned for this module');
+      const failed = keys.map(key => src[key] as ModuleStatusFields & { error?: string })
+        .find(data => data && modStatus(data) !== 'ok');
+      if (failed) throw new Error(failed.status_reason || failed.error || 'Module refresh failed');
       setLocalResults(prev => {
         const next = { ...prev } as Record<string, unknown>;
         for (const k of keys) if (k in src) next[k] = src[k];
@@ -558,9 +573,12 @@ export function ScanResults({ scan, onHome }: Props) {
       });
       showToast('Module refreshed');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Module refresh failed');
+      if (!request.signal.aborted) showToast(e instanceof Error ? e.message : 'Module refresh failed');
     } finally {
-      setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      if (refreshRequest.current === request) {
+        refreshRequest.current = null;
+        setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      }
     }
   };
 
@@ -829,6 +847,14 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
+  const unavailable = Object.entries(r).flatMap(([name, value]) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const data = value as ModuleStatusFields & { error?: string };
+    const status = modStatus(data);
+    if (status === 'ok' || status === 'skipped') return [];
+    const reason = data.status_reason || data.error;
+    return [{ name, status, reason: typeof reason === 'string' ? reason : STATUS_BADGE[status].hint }];
+  });
 
   const skippedIpProviders = [
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
@@ -1004,6 +1030,22 @@ export function ScanResults({ scan, onHome }: Props) {
         >
         {tab === 'findings' && (
           <div>
+            {unavailable.length > 0 && (
+              <section role="status" className="card mb-4 p-4 text-sm">
+                <h3 className="flex items-center gap-2 font-semibold text-yellow">
+                  <AlertTriangle size={15} />{i18n('results.partialResults')}
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {unavailable.map(({ name, status, reason }) => (
+                    <li key={name} className="flex flex-wrap items-center gap-2 break-words">
+                      <ModuleStatusBadge status={status} />
+                      <strong>{name}</strong>
+                      <span className="text-text-2">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {opsec?.all_findings?.length ? (
               <Card
                 title={i18n('results.findings.title')}
@@ -1025,9 +1067,11 @@ export function ScanResults({ scan, onHome }: Props) {
               >
                 {opsec.all_findings.map((f, i) => <FindingRow key={i} f={f} />)}
               </Card>
-            ) : (
+            ) : opsec?.risk_level === 'NOT_ASSESSED' ? (
+              <div className="card p-6 text-center text-text-2 text-sm">{i18n('results.noAssessment')}</div>
+            ) : unavailable.length === 0 ? (
               <div className="card p-6 text-center text-text-3 text-sm">{i18n('results.common.noSecurityFindings')}</div>
-            )}
+            ) : null}
           </div>
         )}
 
