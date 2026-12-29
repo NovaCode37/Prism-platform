@@ -31,6 +31,7 @@ def _geoip(ip: str) -> Dict:
         proxies = get_proxies()  
         r = get_with_retry(
             f'https://ipinfo.io/{ip}/json',
+            service_lookup=True,
             timeout=6,
             proxies=proxies,  
         )

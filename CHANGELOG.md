@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- Opt in to [one direct HTTPS retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendor lookups, CoinGecko prices and AI when the configured proxy connection fails. The default keeps the proxy route.
+
+---
+
 ## [2.14.0] — 2026-12-29
 
 ### Added

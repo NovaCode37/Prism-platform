@@ -73,6 +73,7 @@ docker compose up -d --force-recreate
 | `LLM_API_KEY`        | Key for `LLM_BASE_URL`; falls back to `OPENROUTER_API_KEY`/`GROQ_API_KEY`|
 | `LLM_MODEL`          | Model name for AI summary and chat; overrides the provider default       |
 | `LLM_PROXY`          | Optional `http(s)://` or `socks5://` proxy for outbound LLM requests ([guide](proxies.md)) |
+| `PROXY_DIRECT_FALLBACK` | Default `false`. Allow one [direct HTTPS retry](proxies.md#direct-retry) after eligible proxy failures. This reveals the host's public IP to the provider. |
 
 ## Reverse proxy
 

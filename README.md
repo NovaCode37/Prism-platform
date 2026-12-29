@@ -316,6 +316,7 @@ The handful most people touch:
 | `TRUST_PROXY_HEADERS` + `FORWARDED_ALLOW_IPS` | Needed behind nginx or Caddy, so rate limiting sees the real client address |
 | `PRISM_BASE_PATH` | Serve PRISM under a subpath such as `/prism` |
 | `MODULE_PROXY` / `LLM_PROXY` | Route module and AI traffic through a proxy ([guide](docs/proxies.md)) |
+| `PROXY_DIRECT_FALLBACK` | Optional [direct retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendors, CoinGecko prices and AI. Off by default. The provider can see the host IP. |
 | `OPENROUTER_API_KEY` / `GROQ_API_KEY` | Turn on the AI summary and chat |
 
 Every variable, both auth modes in full, the nginx and Caddy examples, subpath

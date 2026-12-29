@@ -31,7 +31,8 @@ from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
 from modules.diagnostics import clean_diagnostics, safe_reason
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
+from modules.proxy_fallback import post_completion
 from modules.targets import detect_type as _detect_type, prepare_target
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
@@ -1236,8 +1237,10 @@ def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
     """
     result: Dict[str, Any] = {"mac": normalized_mac, "vendor": None, "source": "api"}
     try:
-        resp = _requests.get(
+        resp = get_with_retry(
             f"https://api.macvendors.com/{normalized_mac}",
+            service_lookup=True,
+            attempts=1,
             timeout=10,
             proxies=get_proxies(),
         )
@@ -1410,7 +1413,7 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
     body = dict(payload)
     body["model"] = provider["model"]
     try:
-        r = _requests.post(
+        r = post_completion(
             provider["url"],
             headers={"Authorization": f"Bearer {provider['key']}", "Content-Type": "application/json",
                      "HTTP-Referer": "https://getprism.su", "X-Title": "PRISM OSINT"},
@@ -1418,6 +1421,10 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
             timeout=(10, int(os.getenv("LLM_TIMEOUT", "90") or 90)),
             proxies=config.LLM_PROXIES,
         )
+    except _requests.exceptions.ProxyError:
+        return {"error": f"Proxy connection failed for {provider['name']}"}
+    except _requests.Timeout:
+        return {"error": f"Request to {provider['name']} timed out"}
     except Exception:
         return {"error": f"{provider['name']} could not be reached"}
     try:
@@ -1453,7 +1460,7 @@ def _llm_complete(payload: Dict[str, Any]) -> Dict[str, Any]:
     if len(attempts) == 1:
         return {"error": attempts[0].split(": ", 1)[-1], "tried": attempts}
     blocked = [a for a in attempts if _looks_geo_blocked(a)]
-    lead = "Every configured LLM provider refused the request."
+    lead = "No configured LLM provider returned a completion."
     if blocked:
         lead += " Providers commonly reject traffic from datacentre regions at their edge."
     return {"error": lead + " " + "; ".join(attempts), "tried": attempts}
