@@ -1,6 +1,6 @@
 # CLI Reference
 
-PRISM provides a command-line interface (`cli.py`) for headlessly running scans, inspecting modules, and managing scheduled watchlists.
+PRISM provides a command-line interface (`cli.py`) for headlessly running scans, inspecting modules, listing stored scans, and managing scheduled watchlists.
 
 ---
 
@@ -75,6 +75,27 @@ python cli.py modules [options]
 ```bash
 python cli.py modules --type domain --json
 ```
+---
+## `history`
+List the scans stored under `scan_data/`, newest first, with their id, target, type, status and start time. It shows the 50 most recent, like the dashboard's history view, and covers every owner's scans.
+
+Scans are stored when they run from the dashboard or the API. `cli.py scan` prints or exports its result without storing it, so those runs are not listed.
+
+### Usage
+```bash
+python cli.py history [options]
+```
+### Options
+- `--json`: Output the list as raw JSON, with `scan_id`, `target`, `scan_type`, `status` and `started_at` for each scan.
+
+### Example
+```bash
+python cli.py history
+python cli.py history --json
+```
+### Exit Codes
+- `0`: The list was printed, also when no scans are stored.
+
 ---
 ## `watchlist`
 Manage background targets for scheduled periodic re-scanning.
