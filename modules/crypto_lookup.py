@@ -5,14 +5,31 @@ import requests
 import time
 import threading
 from decimal import Decimal, localcontext
-from typing import Dict, Any
+from typing import Any, Dict, Optional
 from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
-NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "https://node.somenano.com/proxy")
+NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "").strip() or "https://node.somenano.com/proxy"
 _NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
 _NANO_INDEX = {c: i for i, c in enumerate(_NANO_ALPHABET)}
 _NANO_RAW = Decimal(10) ** 30
+_NANO_MAX_RAW = 2 ** 128 - 1
+_NANO_RAW_RE = re.compile(r"[0-9]{1,39}")
+
+
+def _parse_nano_raw(value: Any) -> Optional[int]:
+    """Return a raw Nano amount as an int, or None if it is not a valid amount.
+
+    The node RPC encodes amounts as decimal strings of raw (10^30 raw = 1 XNO),
+    bounded by the 128-bit supply. Anything else (missing, non-string, signed,
+    fractional, non-finite, out of range) is rejected rather than read as zero.
+    """
+    if not isinstance(value, str) or not _NANO_RAW_RE.fullmatch(value):
+        return None
+    amount = int(value)
+    if amount > _NANO_MAX_RAW:
+        return None
+    return amount
 
 
 class CryptoLookup:
@@ -243,14 +260,23 @@ class CryptoLookup:
             )
             if r.status_code == 200:
                 data = r.json()
+                if not isinstance(data, dict):
+                    return annotate(result, ERROR, "Nano RPC returned an unexpected response")
                 if data.get("error"):
                     return annotate(result, ERROR, str(data["error"]))
+                balance_raw = _parse_nano_raw(data.get("balance"))
+                if balance_raw is None:
+                    return annotate(result, ERROR, "Nano RPC response has no valid balance")
+                receivable_raw = _parse_nano_raw(data.get("receivable", data.get("pending")))
                 with localcontext() as ctx:
                     ctx.prec = 80
-                    balance_xno = Decimal(str(data.get("balance", "0"))) / _NANO_RAW
-                    receivable_xno = Decimal(str(data.get("receivable", "0"))) / _NANO_RAW
+                    balance_xno = Decimal(balance_raw) / _NANO_RAW
                     result["balance"] = f"{balance_xno:.30f} XNO"
-                    result["receivable"] = f"{receivable_xno:.30f} XNO"
+                    if receivable_raw is None:
+                        result["receivable_unavailable"] = "Nano RPC response has no valid receivable amount"
+                    else:
+                        receivable_xno = Decimal(receivable_raw) / _NANO_RAW
+                        result["receivable"] = f"{receivable_xno:.30f} XNO"
                     price = self._get_price("nano")
                     if price:
                         balance_usd = balance_xno * Decimal(str(price))

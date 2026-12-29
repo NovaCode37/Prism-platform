@@ -1181,6 +1181,77 @@ class TestCryptoLookup:
         assert res["receivable"] == "1.000000000000000000000000000000 XNO"
         assert res["balance_usd"] == "$0.49"
 
+    _NANO_ADDR = "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3"
+
+    def _nano_lookup(self, monkeypatch, payload, price=1.5):
+        import requests
+        from modules.crypto_lookup import CryptoLookup
+
+        class MockResp:
+            status_code = 200
+            def json(self):
+                return payload
+
+        monkeypatch.setattr(requests, "post", lambda url, **kwargs: MockResp())
+        monkeypatch.setattr(CryptoLookup, "_get_price", lambda self, coin: price)
+        return CryptoLookup().lookup(self._NANO_ADDR)
+
+    def test_lookup_nano_empty_response_is_not_zero(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {})
+        assert res["status"] == "error"
+        assert res["balance"] is None
+        assert res["balance_usd"] is None
+        assert res["receivable"] is None
+        assert "balance" in res["error"]
+
+    @pytest.mark.parametrize("bad", [
+        "abc", "", " 1", "1.5", "1e30", "-1", "NaN", "Infinity", "-Infinity",
+        "1\n", str(2 ** 128), 1000, 1.0, float("inf"), None, True, ["1"],
+    ])
+    def test_lookup_nano_rejects_invalid_balance(self, monkeypatch, bad):
+        res = self._nano_lookup(monkeypatch, {"balance": bad, "receivable": "0"})
+        assert res["status"] == "error"
+        assert res["balance"] is None
+        assert res["balance_usd"] is None
+
+    def test_lookup_nano_non_object_response(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, ["balance", "0"])
+        assert res["status"] == "error"
+        assert res["balance"] is None
+
+    def test_lookup_nano_missing_receivable_is_unavailable(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {"balance": "2000000000000000000000000000000"})
+        assert res["status"] == "ok"
+        assert res["balance"] == "2.000000000000000000000000000000 XNO"
+        assert res["balance_usd"] == "$3.00"
+        assert res["receivable"] is None
+        assert res["receivable_unavailable"]
+
+    def test_lookup_nano_malformed_receivable_is_unavailable(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {"balance": "1", "receivable": "-5"})
+        assert res["status"] == "ok"
+        assert res["balance"] == "0.000000000000000000000000000001 XNO"
+        assert res["receivable"] is None
+        assert res["receivable_unavailable"]
+
+    def test_lookup_nano_legacy_pending_field(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {"balance": "0", "pending": "3000000000000000000000000000000"})
+        assert res["receivable"] == "3.000000000000000000000000000000 XNO"
+        assert "receivable_unavailable" not in res
+
+    def test_lookup_nano_genuine_zero_balance(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {"balance": "0", "receivable": "0"})
+        assert res["status"] == "ok"
+        assert res["error"] is None
+        assert res["balance"] == "0.000000000000000000000000000000 XNO"
+        assert res["receivable"] == "0.000000000000000000000000000000 XNO"
+        assert res["balance_usd"] == "$0.00"
+        assert "receivable_unavailable" not in res
+
+    def test_lookup_nano_max_supply_is_exact(self, monkeypatch):
+        res = self._nano_lookup(monkeypatch, {"balance": str(2 ** 128 - 1), "receivable": "0"}, price=None)
+        assert res["balance"] == "340282366.920938463463374607431768211455 XNO"
+
     @pytest.fixture(autouse=True)
     def reset_cache(self):
         from modules.crypto_lookup import CryptoLookup
