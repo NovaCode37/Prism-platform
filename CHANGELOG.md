@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Opt in to [one direct HTTPS retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendor lookups, CoinGecko prices and AI when the configured proxy connection fails. The default keeps the proxy route.
 
 ### Fixed
+- AI summary and chat use Nemotron 3.5 Lightning (free) on OpenRouter and GPT-OSS 20B on Groq by default. Explicit model settings still take precedence. Text parts are accepted, and empty replies now distinguish missing choices from an exhausted completion budget.
 - HTTPS proxy failures now use the underlying connection error. Port 443 and numbers in the request URL could be mistaken for HTTP refusals, preventing the configured retry.
 
 ---

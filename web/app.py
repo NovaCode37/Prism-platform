@@ -55,21 +55,21 @@ def llm_providers() -> List[Dict[str, str]]:
             "name": "custom",
             "url": custom_url or config.OPENROUTER_URL,
             "key": custom_key or "local",
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.OPENROUTER_API_KEY and not any(p["key"] == config.OPENROUTER_API_KEY for p in providers):
         providers.append({
             "name": "openrouter",
             "url": config.OPENROUTER_URL,
             "key": config.OPENROUTER_API_KEY,
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.GROQ_API_KEY and not any(p["key"] == config.GROQ_API_KEY for p in providers):
         providers.append({
             "name": "groq",
             "url": config.GROQ_URL,
             "key": config.GROQ_API_KEY,
-            "model": os.getenv("GROQ_MODEL", "").strip() or "llama-3.1-8b-instant",
+            "model": os.getenv("GROQ_MODEL", "").strip() or config.DEFAULT_GROQ_MODEL,
         })
     return providers
 
@@ -1412,6 +1412,12 @@ def _looks_geo_blocked(message: str) -> bool:
 def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, Any]:
     body = dict(payload)
     body["model"] = provider["model"]
+    # Reasoning consumes the same small completion budget as the visible answer.
+    # Only use provider-specific options on the known built-in models.
+    if provider["name"] == "openrouter" and body["model"] == config.DEFAULT_OPENROUTER_MODEL:
+        body.setdefault("reasoning", {"enabled": False})
+    elif provider["name"] == "groq" and body["model"] == config.DEFAULT_GROQ_MODEL:
+        body.setdefault("reasoning_effort", "low")
     try:
         r = post_completion(
             provider["url"],
@@ -1450,11 +1456,25 @@ def _llm_complete(payload: Dict[str, Any]) -> Dict[str, Any]:
         first = choices[0] if isinstance(choices, list) and choices else None
         reply = first.get("message") if isinstance(first, dict) else None
         content = reply.get("content") if isinstance(reply, dict) else None
+        if isinstance(content, list):
+            content = "".join(
+                part["text"] for part in content if isinstance(part, dict)
+                and part.get("type") == "text" and isinstance(part.get("text"), str)
+            )
         if isinstance(content, str) and content.strip():
             return {"text": content,
                     "model": data.get("model") or provider["model"],
                     "provider": provider["name"]}
-        message = _llm_error_message(data.get("error")) if data.get("error") else f"no choices returned by {provider['name']}"
+        if data.get("error"):
+            message = _llm_error_message(data["error"])
+        elif not isinstance(first, dict):
+            message = "no completion choices returned"
+        elif first.get("finish_reason") == "length":
+            message = "completion token limit reached before any answer text"
+        elif first.get("error") or first.get("finish_reason") == "error":
+            message = "provider failed while generating the answer"
+        else:
+            message = "completion contained no answer text"
         attempts.append(f"{provider['name']}: {safe_reason(message)[:200]}")
 
     if len(attempts) == 1:

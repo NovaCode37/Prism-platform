@@ -60,7 +60,7 @@ PRISM queries 20-odd external sources and puts what comes back in one place. Tar
 **Stack:**
 - **Backend**: Python 3.10+, FastAPI, asyncio, WebSocket, Pydantic, slowapi (rate limiting), xhtml2pdf (PDF)
 - **Frontend**: Next.js 16 (App Router), React, TypeScript, Tailwind CSS, Leaflet (maps)
-- **AI**: OpenRouter (Nvidia Nemotron) or Groq (Llama-3) for summary and chat
+- **AI**: OpenRouter (NVIDIA Nemotron 3.5 Lightning) or Groq (GPT-OSS 20B) for summary and chat
 - **Infrastructure**: Docker, docker-compose, GitHub Actions CI/CD
 - **Tests**: pytest, 500+ cases, network mocked
 
@@ -531,6 +531,8 @@ Try the live demo, or spin it up with the one-command Docker demo.
 
 **Which LLM does the AI summary use?**
 Any OpenAI-compatible endpoint. OpenRouter, Groq, GigaChat and a local Ollama all work. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env` to point at your own provider, plus `LLM_PROXY` if the request needs to go through a proxy. Every key you configure becomes a provider, and they are tried in order until one answers, so a blocked or rate-limited provider falls through to the next.
+
+OpenRouter defaults to `nvidia/nemotron-3.5-lightning:free`. Groq defaults to `openai/gpt-oss-20b`. If you pinned a retired model, update or clear `LLM_MODEL` for OpenRouter or `GROQ_MODEL` for Groq and recreate the application container.
 
 **How do I run the AI locally, with nothing leaving the machine?**
 The compose file ships an Ollama service behind a profile, so it stays out of the way unless you ask for it:

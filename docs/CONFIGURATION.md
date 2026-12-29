@@ -71,7 +71,8 @@ docker compose up -d --force-recreate
 | `WATCHLIST_POLL_SECONDS` | How often the scheduler checks for due watchlists (default `60`)     |
 | `LLM_BASE_URL`       | OpenAI-compatible chat-completions URL; overrides the provider default   |
 | `LLM_API_KEY`        | Key for `LLM_BASE_URL`; falls back to `OPENROUTER_API_KEY`/`GROQ_API_KEY`|
-| `LLM_MODEL`          | Model name for AI summary and chat; overrides the provider default       |
+| `LLM_MODEL`          | Custom or OpenRouter model. OpenRouter defaults to `nvidia/nemotron-3.5-lightning:free` |
+| `GROQ_MODEL`         | Groq model for summary and chat. Defaults to `openai/gpt-oss-20b` |
 | `LLM_PROXY`          | Optional `http(s)://` or `socks5://` proxy for outbound LLM requests ([guide](proxies.md)) |
 | `PROXY_DIRECT_FALLBACK` | Default `false`. Allow one [direct HTTPS retry](proxies.md#direct-retry) after eligible proxy failures. This reveals the host's public IP to the provider. |
 
@@ -157,7 +158,7 @@ prism.example.com {
 | `SHODAN_API_KEY`                  | Port scan + CVE lookup               | Free tier        |
 | `CENSYS_PAT` (alias `CENSYS_API_KEY`) | Host lookup by IP                | Credit-based     |
 | `OPENROUTER_API_KEY`              | AI summary (Nvidia Nemotron)         | Free tier        |
-| `GROQ_API_KEY`                    | AI fallback (Llama-3 instant)        | Free tier        |
+| `GROQ_API_KEY`                    | AI fallback (GPT-OSS 20B)           | Plan-dependent   |
 | `TELEGRAM_BOT_TOKEN`              | Telegram user lookup                 | Free             |
 | `LEAK_LOOKUP_API_KEY`             | Breach database                      | Limited free     |
 | `GITHUB_TOKEN`                    | GitHub recon, 5,000 req/h instead of 60 | Free          |

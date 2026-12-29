@@ -1,5 +1,6 @@
 import os
 import sys
+from unittest.mock import Mock
 
 import pytest
 
@@ -128,5 +129,47 @@ def test_each_provider_is_asked_with_its_own_model(monkeypatch):
         return {"error": "nope"}
     monkeypatch.setattr(app_mod, "_call_llm", fake)
     app_mod._llm_complete(PAYLOAD)
-    assert seen["groq"] == "llama-3.1-8b-instant"
-    assert seen["openrouter"] != seen["groq"]
+    assert seen["groq"] == "openai/gpt-oss-20b"
+    assert seen["openrouter"] == "nvidia/nemotron-3.5-lightning:free"
+
+
+def test_reasoning_only_then_text_parts_use_independent_budgets(monkeypatch):
+    _reset(monkeypatch, openrouter="o", groq="g")
+    bodies = []
+
+    def post(url, **kwargs):
+        body = kwargs["json"]
+        bodies.append(body)
+        parts = [{"type": "reasoning", "text": "private"}]
+        if url == config.GROQ_URL:
+            parts += [{"type": "text", "text": "Hello"}, {"type": "text", "text": "!"}]
+        response = Mock(ok=True)
+        response.json.return_value = {"choices": [{"message": {"content": parts}}]}
+        return response
+
+    monkeypatch.setattr(app_mod, "post_completion", post)
+    out = app_mod._llm_complete(PAYLOAD)
+    assert out["provider"] == "groq" and out["text"] == "Hello!"
+    assert bodies[0]["reasoning"] == {"enabled": False} and "reasoning_effort" not in bodies[0]
+    assert bodies[1]["reasoning_effort"] == "low" and "reasoning" not in bodies[1]
+    assert set(PAYLOAD) == {"messages"}
+
+
+def test_explicit_models_preserved_and_empty_reply_explained(monkeypatch):
+    _reset(monkeypatch, openrouter="o", groq="g")
+    monkeypatch.setenv("LLM_MODEL", "custom/router")
+    monkeypatch.setenv("GROQ_MODEL", "custom/groq")
+    seen = []
+
+    def post(url, **kwargs):
+        seen.append(kwargs["json"])
+        response = Mock(ok=True)
+        response.json.return_value = {"choices": [{
+            "finish_reason": "length", "message": {"content": None, "reasoning": "private"},
+        }]}
+        return response
+
+    monkeypatch.setattr(app_mod, "post_completion", post)
+    out = app_mod._llm_complete(PAYLOAD)
+    assert seen == [dict(PAYLOAD, model="custom/router"), dict(PAYLOAD, model="custom/groq")]
+    assert "token limit" in out["error"] and "private" not in str(out)
