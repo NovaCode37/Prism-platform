@@ -97,3 +97,51 @@ it('ignores a late response from a previous view', async () => {
   expect(screen.getByText('Ready')).toBeTruthy();
   expect(getScan).not.toHaveBeenCalled();
 });
+
+it('retries a stalled scan read after websocket disconnect', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(getScan)
+      .mockImplementationOnce((_id, signal) => new Promise((_resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Scan read timed out')), 10000);
+        signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+      }))
+      .mockResolvedValueOnce({
+        id: 'fixture', target: 'example.test', scan_type: 'domain', modules: [], status: 'completed', results: {},
+      });
+    submit();
+    await act(async () => { await Promise.resolve(); });
+    expect(FixtureSocket.latest).toBeDefined();
+    act(() => FixtureSocket.latest.close());
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Finished result')).toBeTruthy();
+    expect(getScan).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shows a recoverable message when scan reads keep stalling', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(getScan).mockImplementation((_id, signal) => new Promise((_resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Scan read timed out')), 10000);
+      signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+    }));
+    submit();
+    await act(async () => { await Promise.resolve(); });
+    expect(FixtureSocket.latest).toBeDefined();
+    act(() => FixtureSocket.latest.close());
+    for (let i = 0; i < 4; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    }
+    expect(screen.getByRole('alert').textContent).toContain('timed out');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Ready')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
