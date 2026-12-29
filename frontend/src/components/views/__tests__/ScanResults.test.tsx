@@ -77,6 +77,20 @@ describe('result error boundaries', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('warns that a completed result could not be saved, and only then', () => {
+    const notSaved = /could not be saved to history/;
+    const { unmount } = render(
+      <I18nProvider>
+        <ScanResults scan={{ ...scanWithMessage('fixture'), save_failed: true }} onHome={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('alert').textContent).toMatch(notSaved);
+    unmount();
+
+    render(results('fixture'));
+    expect(screen.queryByText(notSaved)).toBeNull();
+  });
+
   it('renders the Next error fallback and forwards its retry action', () => {
     const reset = vi.fn();
     render(<ErrorPage error={new Error('Fixture route error')} reset={reset} />);

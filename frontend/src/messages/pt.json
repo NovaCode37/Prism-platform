@@ -260,6 +260,7 @@
   "results": {
     "partialResults": "Alguns módulos não conseguiram obter dados",
     "noAssessment": "Dados insuficientes para uma avaliação",
+    "notSaved": "Não foi possível salvar este resultado no histórico. Baixe-o agora se precisar dele: ele será perdido quando o servidor reiniciar.",
     "htmlReport": "Relatório HTML",
     "pdfReport": "Relatório PDF",
     "jsonReport": "Baixar JSON",

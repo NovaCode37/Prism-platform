@@ -21,6 +21,7 @@ export interface ScanMeta {
   modules: string[];
   started_at?: string;
   completed_at?: string;
+  save_failed?: boolean;
 }
 
 export interface OpsecCategory {

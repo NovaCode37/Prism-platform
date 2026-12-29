@@ -260,6 +260,7 @@
   "results": {
     "partialResults": "部分模块未能返回数据",
     "noAssessment": "数据不足，无法评估",
+    "notSaved": "此结果未能保存到历史记录。如有需要，请立即下载：服务器重启后它将丢失。",
     "htmlReport": "HTML 报告",
     "pdfReport": "PDF 报告",
     "jsonReport": "下载 JSON",

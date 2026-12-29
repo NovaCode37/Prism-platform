@@ -1023,6 +1023,11 @@ export function ScanResults({ scan, onHome }: Props) {
       </div>
 
       <div ref={contentRef} className={`flex-1 overflow-y-auto p-5 ${showBackToTop ? 'pb-24' : ''}`}>
+        {scan.save_failed && (
+          <section role="alert" className="card mb-4 flex items-start gap-2 p-4 text-sm text-yellow">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />{i18n('results.notSaved')}
+          </section>
+        )}
         <TabErrorBoundary
           key={tab}
           title={i18n('common.tabErrorTitle')}

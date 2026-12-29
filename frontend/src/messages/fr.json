@@ -138,6 +138,7 @@
   "results": {
     "partialResults": "Certains modules n’ont pas pu renvoyer de données",
     "noAssessment": "Données insuffisantes pour une évaluation",
+    "notSaved": "Ce résultat n’a pas pu être enregistré dans l’historique. Téléchargez-le maintenant si vous en avez besoin : il sera perdu au redémarrage du serveur.",
     "htmlReport": "Rapport HTML",
     "pdfReport": "Rapport PDF",
     "jsonReport": "Télécharger JSON",

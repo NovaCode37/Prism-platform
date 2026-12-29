@@ -256,7 +256,7 @@ def _scan_path(scan_id: str) -> str:
         raise ValueError("Invalid scan ID")
     return os.path.join(_SCANS_DIR, os.path.basename(f"{scan_id}.json"))
 
-def _save_scan(scan_id: str, data: Dict) -> None:
+def _save_scan(scan_id: str, data: Dict) -> bool:
     safe = {k: v for k, v in data.items() if k != "results" or v is not None}
     pending = None
     try:
@@ -264,6 +264,7 @@ def _save_scan(scan_id: str, data: Dict) -> None:
             pending = f.name
             json.dump(safe, f, default=str)
         os.replace(pending, _scan_path(scan_id))
+        return True
     except (OSError, ValueError, TypeError):
         logger.warning("Could not save scan progress")
         if pending:
@@ -271,6 +272,7 @@ def _save_scan(scan_id: str, data: Dict) -> None:
                 os.remove(pending)
             except OSError:
                 pass
+        return False
 
 def _read_stored_scan(scan_id: str, *, reconcile: bool = True) -> Optional[Dict]:
     try:
@@ -800,7 +802,8 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         **scan, **final, "completed_at": datetime.now().isoformat(),
         "progress": [*scan.get("progress", []), event, {"type": "_done"}],
     }
-    _save_scan(scan_id, snapshot)
+    if not _save_scan(scan_id, snapshot):
+        snapshot["save_failed"] = True
     with _scan_lock:
         scan.update(snapshot)
         _evict_old_scans()

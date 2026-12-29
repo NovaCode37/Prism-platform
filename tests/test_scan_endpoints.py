@@ -215,6 +215,37 @@ def test_unfinished_scan_from_previous_process_is_interrupted(monkeypatch, tmp_p
     assert "interrupted" in scan["error"]
 
 
+@pytest.mark.parametrize("final_write_fails", [True, False])
+def test_completed_scan_warns_when_its_final_write_fails(monkeypatch, tmp_path, final_write_fails):
+    import asyncio
+
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
+    scan_id = _seed_finished_scan(module, KEY_A)
+    module._scans[scan_id].update(status="running", results=None)
+    module._save_scan(scan_id, module._scans[scan_id])
+    replace = os.replace
+
+    def fail_final_write(src, dst):
+        with open(src, encoding="utf-8") as f:
+            if final_write_fails and json.load(f)["status"] == "completed":
+                raise OSError(f"No space left on device: {dst}")
+        replace(src, dst)
+
+    monkeypatch.setattr(module.os, "replace", fail_final_write)
+    asyncio.run(module._execute_scan(scan_id, "example.com", "domain", ["offline_fixture"]))
+    body = TestClient(module.app).get(f"/api/scan/{scan_id}", headers=_headers(KEY_A)).json()
+    assert body["status"] == "completed" and "opsec_score" in body["results"]
+    assert body.get("save_failed", False) is final_write_fails
+    assert str(tmp_path) not in json.dumps(body) and "No space" not in json.dumps(body)
+
+    module._scans.pop(scan_id)
+    with open(tmp_path / f"{scan_id}.json", encoding="utf-8") as f:
+        stored = json.load(f)
+    assert stored["status"] == ("running" if final_write_fails else "completed")
+    assert "save_failed" not in stored
+
+
 # ---------------------------------------------------------------------------
 # /api/scan/{scan_id}
 # ---------------------------------------------------------------------------

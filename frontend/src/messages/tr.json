@@ -260,6 +260,7 @@
   "results": {
     "partialResults": "Bazı modüller veri döndüremedi",
     "noAssessment": "Değerlendirme için yeterli veri yok",
+    "notSaved": "Bu sonuç geçmişe kaydedilemedi. Gerekiyorsa şimdi indirin: sunucu yeniden başlatıldığında kaybolacak.",
     "htmlReport": "HTML Rapor",
     "pdfReport": "PDF Rapor",
     "jsonReport": "JSON İndir",

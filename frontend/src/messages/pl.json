@@ -306,6 +306,7 @@
   "results": {
     "partialResults": "Niektóre moduły nie zwróciły danych",
     "noAssessment": "Za mało danych do oceny",
+    "notSaved": "Nie udało się zapisać tego wyniku w historii. Pobierz go teraz, jeśli jest potrzebny: zostanie utracony po ponownym uruchomieniu serwera.",
     "htmlReport": "Raport HTML",
     "pdfReport": "Raport PDF",
     "jsonReport": "Pobierz JSON",

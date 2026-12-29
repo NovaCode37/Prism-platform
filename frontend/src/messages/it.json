@@ -260,6 +260,7 @@
   "results": {
     "partialResults": "Alcuni moduli non hanno restituito dati",
     "noAssessment": "Dati insufficienti per una valutazione",
+    "notSaved": "Non è stato possibile salvare questo risultato nella cronologia. Scaricalo ora se ti serve: andrà perso al riavvio del server.",
     "htmlReport": "Report HTML",
     "pdfReport": "Report PDF",
     "jsonReport": "Scarica JSON",
