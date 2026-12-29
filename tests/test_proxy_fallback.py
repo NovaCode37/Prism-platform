@@ -1,9 +1,12 @@
 """Pass through Requests' proxy resolution, but never open a network socket."""
 
 import json
+from io import BytesIO
+from unittest.mock import MagicMock
 
 import pytest
 import requests
+from urllib3.exceptions import MaxRetryError, ProxyError as PoolProxyError, SSLError as PoolSSLError
 
 from modules import get_with_retry
 from modules.extra_tools import GeoIPLookup
@@ -63,6 +66,54 @@ def test_disabled_by_default(transport, monkeypatch):
     assert len(calls) == 1
 
 
+def test_real_connect_errors_distinguish_https_port_and_proxy_status(monkeypatch):
+    """Run Requests and urllib3 through CONNECT with an in-memory socket."""
+    monkeypatch.setenv("PROXY_DIRECT_FALLBACK", "true")
+    statuses = iter([503, 407])
+    routes = []
+    send = requests.Session.send
+
+    def fake_connection(*args, **kwargs):
+        sock = MagicMock()
+        status = next(statuses)
+        sock.makefile.return_value = BytesIO(f"HTTP/1.1 {status} Proxy response\r\n\r\n".encode())
+        return sock
+
+    def dispatch(session, request, **options):
+        routes.append(options["proxies"].get("https"))
+        if routes[-1]:
+            return send(session, request, **options)
+        response = requests.Response()
+        response.status_code = 200
+        return response
+
+    monkeypatch.setattr("urllib3.util.connection.create_connection", fake_connection)
+    monkeypatch.setattr(requests.Session, "send", dispatch)
+    monkeypatch.setattr("requests.sessions.get_netrc_auth", lambda *args: None)
+    assert get_with_retry(IPINFO, proxies=PROXIES, service_lookup=True).status_code == 200
+    with pytest.raises(requests.exceptions.ProxyError, match="407"):
+        get_with_retry(IPINFO, proxies=PROXIES, service_lookup=True)
+    assert routes == [PROXY, None, PROXY]
+
+
+def test_wrapped_proxy_errors_exclude_url_and_reject_tls(transport):
+    calls, outcomes = transport
+
+    def wrapped(cause):
+        proxy_error = PoolProxyError("Unable to connect to proxy", cause)
+        return requests.exceptions.ProxyError(MaxRetryError(None, "/429/json?token=403", proxy_error))
+
+    outcomes.extend([
+        wrapped(ConnectionRefusedError("proxy.test:443 refused")),
+        (200, {"ok": True}),
+        wrapped(PoolSSLError("wrong version number")),
+    ])
+    assert get_with_retry(IPINFO, proxies=PROXIES, service_lookup=True).status_code == 200
+    with pytest.raises(requests.exceptions.ProxyError):
+        get_with_retry(IPINFO, proxies=PROXIES, service_lookup=True)
+    assert [opts["proxies"].get("https") for _, opts in calls] == [PROXY, None, PROXY]
+
+
 def test_terminal_direct_failure_does_not_restart_the_loop(transport):
     calls, outcomes = transport
     outcomes.extend([requests.ConnectTimeout(), requests.ReadTimeout()])
@@ -87,6 +138,8 @@ def test_no_direct_retry_for_denials_tls_or_unrelated_urls(transport):
     for url, proxies, error in (
         (IPINFO, PROXIES, requests.exceptions.ProxyError("Tunnel connection failed: 407 Proxy Authentication Required")),
         (IPINFO, PROXIES, requests.exceptions.ProxyError("Tunnel connection failed: 403 Forbidden")),
+        (IPINFO, PROXIES, requests.exceptions.ProxyError("HTTP/1.1 429 Too Many Requests")),
+        (IPINFO, PROXIES, requests.exceptions.ProxyError("status=407")),
         (IPINFO, PROXIES, requests.exceptions.SSLError("certificate failure")),
         (IPINFO, None, requests.exceptions.ProxyError("environment proxy")),
         ("https://ipinfo.io.example.test/", PROXIES, requests.exceptions.ProxyError("no tunnel")),

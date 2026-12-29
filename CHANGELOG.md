@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Opt in to [one direct HTTPS retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendor lookups, CoinGecko prices and AI when the configured proxy connection fails. The default keeps the proxy route.
 
+### Fixed
+- HTTPS proxy failures now use the underlying connection error. Port 443 and numbers in the request URL could be mistaken for HTTP refusals, preventing the configured retry.
+
 ---
 
 ## [2.14.0] — 2026-12-29

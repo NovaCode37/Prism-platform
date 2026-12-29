@@ -3,9 +3,11 @@
 import logging
 import os
 import re
+import ssl
 from typing import Optional
 
 import requests
+from urllib3.exceptions import MaxRetryError, ProxyError as PoolProxyError, SSLError as PoolSSLError
 
 logger = logging.getLogger("prism")
 
@@ -26,16 +28,28 @@ def _transport_failure(error: requests.RequestException, *, read_only: bool) -> 
     if error.response is not None:
         return False
     if isinstance(error, requests.exceptions.ProxyError):
-        # requests wraps failed HTTP CONNECT responses in ProxyError, even
-        # when the proxy deliberately refused the connection.
-        reason = str(error).lower()
-        if re.search(r"\b4\d\d\b", reason) or any(
-            word in reason for word in ("authenticat", "denied", "forbidden", "certificate", "blocked", "sslerror")
-        ):
+        # Inspect the proxy cause. The outer MaxRetryError also contains the
+        # destination port (usually 443), URL, and possibly a private token.
+        cause = error.args[0] if error.args else error
+        if isinstance(cause, MaxRetryError):
+            cause = cause.reason
+        if isinstance(cause, PoolProxyError):
+            cause = cause.original_error
+        if cause is None or isinstance(cause, (ssl.SSLError, PoolSSLError, requests.exceptions.SSLError)):
+            return False
+        reason = str(cause).lower()
+        refusals = (
+            "authenticat", "denied", "forbidden", "certificate", "blocked",
+            "sslerror", "tls", "handshake", "rate limit",
+        )
+        if any(word in reason for word in refusals):
             return False
         if "tunnel connection failed" in reason:
             return bool(re.search(r"tunnel connection failed:\s*(502|503|504)\b", reason))
-        return True
+        # Plain ProxyError messages can also carry a refusal. A port in a
+        # connection error (port=443 or host:443) is not an HTTP status.
+        reason = re.sub(r"\bport\s*=\s*\d+\b|(?<=[\w\]]):443\b", "", reason)
+        return not re.search(r"\b4\d\d\b", reason)
     # A completion may already have reached the provider on a read timeout.
     return isinstance(error, requests.ConnectTimeout) or (read_only and isinstance(error, requests.Timeout))
 
