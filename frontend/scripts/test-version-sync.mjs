@@ -17,6 +17,16 @@ if (!match) {
 const pyVersion = match[1];
 
 const failures = [];
+const releaseFiles = [
+  ['CITATION.cff', /^version: "(\d+\.\d+\.\d+)"$/m],
+  ['CHANGELOG.md', /^## \[(\d+\.\d+\.\d+)\]/m],
+  ['docker-compose.release.yml', /PRISM_IMAGE_TAG:-(\d+\.\d+\.\d+)/],
+  ['.github/ISSUE_TEMPLATE/bug_report.yml', /placeholder: "e\.g\. v(\d+\.\d+\.\d+)"/],
+];
+for (const [file, pattern] of releaseFiles) {
+  const found = readFileSync(join(repo, file), 'utf8').match(pattern)?.[1];
+  if (found !== pkgVersion) failures.push(`${file} has version ${found ?? 'missing'}, expected ${pkgVersion}`);
+}
 const readme = readFileSync(join(repo, 'README.md'), 'utf8');
 const badgeVersion = readme.match(/img\.shields\.io\/badge\/version-(\d+\.\d+\.\d+)-/);
 if (!badgeVersion) {

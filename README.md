@@ -9,7 +9,7 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 **[Live Demo](https://getprism.su)** · **[Docker Quick Start](#docker-recommended)** · **[Configuration](docs/CONFIGURATION.md)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Security](SECURITY.md)** · **[Changelog](CHANGELOG.md)** · **[FAQ](#faq)**
 
 [![CI](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.13.2-7c5cfc?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.14.0-7c5cfc?style=flat-square)](CHANGELOG.md)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-getprism.su-7c5cfc?style=flat-square&logo=firefox)](https://getprism.su)
 [![Firefox Add-on](https://img.shields.io/amo/v/prism-osint?style=flat-square&logo=firefoxbrowser&logoColor=white&label=Firefox%20Add-on&color=ff7139)](https://addons.mozilla.org/en-US/firefox/addon/prism-osint/)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
@@ -245,7 +245,9 @@ Nothing to clone and nothing to build:
 docker run -p 8080:8080 -e ALLOW_ANON_API=true ghcr.io/novacode37/prism-platform:latest
 ```
 
-Images are published for `linux/amd64` and `linux/arm64`, so this works on a Raspberry Pi or an ARM VPS as well. Tags follow releases: `latest`, the minor line (for example `2.13`) and the exact version (`2.13.2`), plus `edge` built from `main`.
+Images are published for `linux/amd64` and `linux/arm64`. Pin `2.14.0` for repeatable deployments, use `2.14` for patch updates, or use `latest` for the newest release. Manual builds from `main` use `edge`.
+
+For a persistent installation, use [docker-compose.release.yml](docker-compose.release.yml) with your own `.env`. It pulls the published image and listens on `127.0.0.1:8080` by default. **Upgrading an existing host?** Follow the [backup and migration guide](docs/DOCKER_UPGRADE.md) before recreating your container. Older versions could keep history and schedules inside the container.
 
 If you need somewhere to put it, [Timeweb Cloud](https://timeweb.cloud/?i=146939) rents plain Linux servers by the month. That is a referral link: same price to you, and it pays for this project's domain.
 
@@ -439,10 +441,9 @@ if it passes.
 
 ## Roadmap
 
-Everything through **2.10** has shipped. The full history, release by
-release, is in the [changelog](CHANGELOG.md).
+See the [latest release](https://github.com/NovaCode37/Prism-platform/releases/latest) and the [changelog](CHANGELOG.md) for shipped features and fixes.
 
-### v2.11 (planned)
+### Under consideration
 - [ ] Username checks for the sites that serve identical HTML for every name: needs their APIs rather than page scraping
 - [ ] *(exploring)* AI OSINT agent: autonomous multi-module investigation
 

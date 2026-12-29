@@ -1,0 +1,20 @@
+# Use the published image with the same project name and volumes across upgrades.
+services:
+  osint:
+    image: ${PRISM_IMAGE_REPOSITORY:-ghcr.io/novacode37/prism-platform}:${PRISM_IMAGE_TAG:-2.14.0}
+    env_file:
+      - .env
+    ports:
+      - "${PRISM_BIND_IP:-127.0.0.1}:${PRISM_PORT:-8080}:8080"
+    volumes:
+      - prism-scans:/app/scan_data
+      - prism-watchlists:/app/watchlist_data
+      - prism-cache:/app/module_cache
+      - prism-results:/app/results
+    restart: unless-stopped
+
+volumes:
+  prism-scans:
+  prism-watchlists:
+  prism-cache:
+  prism-results:

@@ -39,6 +39,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check whether this build tracks main
+        id: source
+        run: |
+          main_sha=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
+            echo 'edge=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'edge=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Work out the tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -48,7 +58,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=edge,enable=${{ steps.source.outputs.edge }}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -61,13 +71,27 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test the published image
+      - name: Verify the published image with the release Compose file
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          tag=$(echo "${{ steps.meta.outputs.tags }}" | head -n1)
-          docker run -d --name prism-smoke -p 8080:8080 -e ALLOW_ANON_API=true "$tag"
-          for i in $(seq 1 30); do
-            curl --fail --silent http://localhost:8080/healthz && break
-            sleep 2
-          done
-          curl --fail --silent http://localhost:8080/healthz || (docker logs prism-smoke && exit 1)
-          docker stop prism-smoke
+          tag=$(head -n1 <<< "$IMAGE_TAGS")
+          export PRISM_IMAGE_REPOSITORY="${tag%:*}"
+          export PRISM_IMAGE_TAG="${tag##*:}"
+          export COMPOSE_FILE=docker-compose.release.yml
+          echo 'ALLOW_ANON_API=true' > .env
+          docker compose config --quiet
+          test "$(docker compose config --images)" = "$tag"
+          trap 'docker compose down' EXIT
+          docker compose up -d --wait --wait-timeout 120 || { docker compose logs osint; exit 1; }
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/ -o "$RUNNER_TEMP/prism-home.html"
+          version=$(curl -fsS http://127.0.0.1:8080/api/health | jq -er .version)
+          grep -Fq "PRISM v$version" "$RUNNER_TEMP/prism-home.html"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          fi
+          docker compose exec -T osint sh -ec '
+            test "$(id -u)" != 0
+            touch results/.probe scan_data/.probe module_cache/.probe watchlist_data/.probe
+          '
