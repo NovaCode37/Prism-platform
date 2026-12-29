@@ -30,6 +30,7 @@ from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
 from modules import get_proxies
+from modules.targets import detect_type as _detect_type, prepare_target
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
 from modules.report_generator import generate_html_report, generate_pdf_report
@@ -466,30 +467,16 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
     except Exception:
         pass
 
-def _is_ipv6(target: str) -> bool:
-    import ipaddress
+def _validated_target(target: str, scan_type: str) -> tuple[str, str]:
+    raw = validate_target(target)
     try:
-        return ipaddress.ip_address(target).version == 6
-    except ValueError:
-        return False
+        normalized, kind = prepare_target(raw, scan_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    validate_target(normalized)
+    validate_public_target(normalized, kind)
+    return normalized, kind
 
-def _detect_type(target: str) -> str:
-    if "@" in target:
-        return "email"
-    if _is_ipv6(target):
-        return "ip"
-    parts = target.replace("+", "").replace("-", "").replace(" ", "")
-    if parts.isdigit():
-        return "phone"
-    t = target.lstrip("@")
-    if t.startswith("t.me/") or t.startswith("telegram.me/"):
-        return "telegram"
-    if "." in target:
-        segs = target.split(".")
-        if len(segs) == 4 and all(s.isdigit() for s in segs):
-            return "ip"
-        return "domain"
-    return "username"
 
 async def _push(scan_id: str, msg: Dict) -> None:
     scan = _scans.get(scan_id)
@@ -804,9 +791,7 @@ async def usage(request: Request):
 @limiter.limit("20/minute")
 async def create_watchlist_entry(request: Request, req: WatchlistRequest):
     from web import watchlist
-    target = validate_target(req.target)
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
+    target, scan_type = _validated_target(req.target, req.scan_type)
     webhook_url = None
     if req.webhook_url:
         try:
@@ -887,7 +872,7 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
 @app.post("/api/scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def start_scan(request: Request, req: ScanRequest):
-    target = validate_target(req.target)
+    target, scan_type = _validated_target(req.target, req.scan_type)
 
     webhook_url = None
     if req.webhook_url:
@@ -895,9 +880,6 @@ async def start_scan(request: Request, req: ScanRequest):
             webhook_url = _validate_webhook_url(req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
 
     principal = get_principal(request)
     check_scan_quota(principal)

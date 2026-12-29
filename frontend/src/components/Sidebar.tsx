@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Play, Loader2, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trash2, History, GitCompare, X } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import { listScans, clearScans, type ScanListItem } from '@/lib/api';
+import { normalizeScanTarget } from '@/lib/scan-target';
 import type { ScanType } from '@/lib/types';
 
 const TYPE_COLOR: Record<ScanType, string> = {
@@ -174,9 +175,10 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (target.trim() && !isRunning) {
-      addRecent(target.trim(), scanType);
-      onScan(target.trim(), scanType, modules);
+    const normalized = normalizeScanTarget(target, scanType);
+    if (normalized && !isRunning && !isStarting && modules.length) {
+      addRecent(normalized, scanType);
+      onScan(normalized, scanType, modules);
     }
   };
 
@@ -274,7 +276,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
         <button
           type="submit"
-          disabled={!target.trim() || isRunning || isStarting || modules.length === 0}
+          disabled={!normalizeScanTarget(target, scanType) || isRunning || isStarting || modules.length === 0}
           className="btn-primary mt-1"
         >
           {(isRunning || isStarting) ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
