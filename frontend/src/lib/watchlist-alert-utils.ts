@@ -15,3 +15,15 @@ export function formatWatchlistChange(rawFingerprintPath: string): string {
 
   return value ? `${label}: ${value}` : label;
 }
+
+export function encodeCsvCell(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function formatAlertsCsvRow(cells: unknown[]): string {
+  return cells.map(encodeCsvCell).join(',');
+}
