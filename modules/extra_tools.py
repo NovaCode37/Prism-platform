@@ -204,6 +204,10 @@ class GeoIPLookup:
                     return annotate(result, RATE_LIMITED, "ipinfo API rate limit reached")
                 return annotate(result, ERROR, f"API returned status {response.status_code}")
 
+        except requests.exceptions.ProxyError:
+            return annotate(result, ERROR, "The configured proxy is unavailable. Try again later or contact the server operator.")
+        except requests.RequestException:
+            return annotate(result, ERROR, "IPinfo request failed. Try again later.")
         except Exception as e:
             return annotate(result, ERROR, str(e))
 
