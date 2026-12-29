@@ -98,10 +98,11 @@ def test_single_provider_failure_stays_readable(monkeypatch):
     assert out["error"] == "invalid api key"
 
 
-def test_missing_choices_counts_as_a_failure(monkeypatch):
+@pytest.mark.parametrize("reply", [{"id": "x"}, {"choices": [None]}, {"choices": [{"message": {"content": " "}}]}])
+def test_missing_choices_counts_as_a_failure(monkeypatch, reply):
     _reset(monkeypatch, openrouter="o", groq="g")
     monkeypatch.setattr(app_mod, "_call_llm", _answers({
-        "openrouter": {"id": "x"},
+        "openrouter": reply,
         "groq": {"choices": [{"message": {"content": "second"}}]},
     }))
     assert app_mod._llm_complete(PAYLOAD)["text"] == "second"

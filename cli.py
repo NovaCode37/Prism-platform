@@ -639,10 +639,16 @@ def main(argv: Optional[List[str]] = None) -> None:
         sys.exit(run_modules(args))
 
     if args.command == "history":
-        sys.exit(run_history(args))
+        try:
+            sys.exit(run_history(args))
+        except OSError:
+            parser.exit(1, "Scan history is unavailable. Check directory access.\n")
 
     if args.command == "watchlist":
-        sys.exit(run_watchlist(args, parser))
+        try:
+            sys.exit(run_watchlist(args, parser))
+        except OSError:
+            parser.exit(1, "Watchlist storage is unavailable. Check directory access and free space.\n")
 
     if args.command == "scan":
         target, scan_type = _parse_target(args, parser)

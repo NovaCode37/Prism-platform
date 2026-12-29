@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye, Plus, Trash2, Bell, Clock, RefreshCw, ChevronDown, ChevronUp, AlertTriangle, ArrowLeft, Pause, Play } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import type { Watchlist, ScanType } from '@/lib/types';
@@ -56,35 +56,36 @@ export function WatchlistView({ onBack }: { onBack: () => void }) {
   const [interval, setIntervalHours] = useState(24);
   const [webhook, setWebhook] = useState('');
   const [testingWebhook, setTestingWebhook] = useState(false);
-  const [webhookTestResult, setWebhookTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [webhookTestResult, setWebhookTestResult] = useState<{ url: string; ok: boolean; message: string } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const { watchlists } = await listWatchlists();
+  const currentLoad = useRef<AbortController | null>(null);
+  const fetchItems = useCallback(() => {
+    currentLoad.current?.abort();
+    const request = new AbortController();
+    currentLoad.current = request;
+    return listWatchlists(request.signal).then(({ watchlists }) => {
+      if (request.signal.aborted) return;
       setItems(watchlists);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t('watchlist.failedToLoad'));
-    } finally {
-      setLoading(false);
-    }
+      setError(null);
+    }).catch((e: unknown) => {
+      if (!request.signal.aborted) setError(e instanceof Error ? e.message : t('watchlist.failedToLoad'));
+    }).finally(() => {
+      if (currentLoad.current === request) {
+        currentLoad.current = null;
+        if (!request.signal.aborted) setLoading(false);
+      }
+    });
   }, [t]);
 
   useEffect(() => {
-    let active = true;
-    listWatchlists().then(({ watchlists }) => {
-      if (active) {
-        setItems(watchlists);
-        setError(null);
-      }
-    }).catch((e: unknown) => {
-      if (active) setError(e instanceof Error ? e.message : t('watchlist.failedToLoad'));
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
-  }, [t]);
+    void fetchItems();
+    return () => currentLoad.current?.abort();
+  }, [fetchItems]);
+
+  const load = () => {
+    setLoading(true);
+    return fetchItems();
+  };
 
   useEffect(() => {
     const id = setInterval(() => setTick(n => n + 1), 60000);
@@ -106,6 +107,7 @@ export function WatchlistView({ onBack }: { onBack: () => void }) {
       });
       setTarget('');
       setWebhook('');
+      setWebhookTestResult(null);
       await load();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('watchlist.failedToCreate'));
@@ -114,23 +116,26 @@ export function WatchlistView({ onBack }: { onBack: () => void }) {
     }
   };
 
-const handleTestWebhook = async () => {
-  if (!webhook.trim()) return;
-  setTestingWebhook(true);
-  setWebhookTestResult(null);
-  try {
-    await testWebhook(webhook.trim());
-    setWebhookTestResult({ ok: true, message: 'Test webhook delivered successfully.' });
-  } catch (e: unknown) {
-    setWebhookTestResult({ ok: false, message: e instanceof Error ? e.message : 'Test failed.' });
-  } finally {
-    setTestingWebhook(false);
-  }
-};
+  const handleTestWebhook = async () => {
+    const url = webhook.trim();
+    if (!url) return;
+    setTestingWebhook(true);
+    setWebhookTestResult(null);
+    try {
+      await testWebhook(url);
+      setWebhookTestResult({ url, ok: true, message: 'Test webhook delivered successfully.' });
+    } catch (e: unknown) {
+      setWebhookTestResult({ url, ok: false, message: e instanceof Error ? e.message : 'Test failed.' });
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
 
   const remove = async (id: string) => {
     try {
       await deleteWatchlist(id);
+      if (currentLoad.current) void fetchItems();
+      setError(null);
       setItems(prev => prev.filter(w => w.id !== id));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('watchlist.failedToDelete'));
@@ -181,6 +186,8 @@ const exportAlertsCsv = (w: Watchlist) => {
   const togglePause = async (w: Watchlist) => {
     try {
       const updated = await setWatchlistPaused(w.id, !w.paused);
+      if (currentLoad.current) void fetchItems();
+      setError(null);
       setItems(prev => prev.map(item => item.id === w.id ? { ...item, ...updated } : item));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('watchlist.failedToToggle'));
@@ -254,7 +261,7 @@ const exportAlertsCsv = (w: Watchlist) => {
                 {testingWebhook ? 'Sending…' : 'Send test'}
               </button>
             </div>
-            {webhookTestResult && (
+            {webhookTestResult?.url === webhook.trim() && (
               <p className={`text-xs mt-1 ${webhookTestResult.ok ? 'text-green' : 'text-red'}`}>
                 {webhookTestResult.message}
               </p>
@@ -275,7 +282,7 @@ const exportAlertsCsv = (w: Watchlist) => {
       {loading ? (
         <div className="text-text-3 text-sm">{t('watchlist.loading')}</div>
       ) : items.length === 0 ? (
-        <div className="text-text-3 text-sm text-center py-10">{t('watchlist.emptyState')}</div>
+        !error && <div className="text-text-3 text-sm text-center py-10">{t('watchlist.emptyState')}</div>
       ) : (
         <div className="space-y-2">
           {items.map(w => (

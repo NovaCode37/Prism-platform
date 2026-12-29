@@ -11,6 +11,9 @@ services:
       - .env
     volumes:
       - ./results:/app/results
+      - prism-scans:/app/scan_data
+      - prism-watchlists:/app/watchlist_data
+      - prism-cache:/app/module_cache
     environment:
       - PYTHONUNBUFFERED=1
     restart: unless-stopped
@@ -36,3 +39,6 @@ services:
 
 volumes:
   ollama-models:
+  prism-scans:
+  prism-watchlists:
+  prism-cache:

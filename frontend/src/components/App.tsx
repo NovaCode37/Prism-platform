@@ -61,11 +61,15 @@ export function App() {
   const [isStarting, setIsStarting] = useState(false);
   const { isOpen: isShortcutsOpen, open: openShortcuts, close: closeShortcuts } = useShortcutsPanel();
   const wsRef = useRef<WebSocket | null>(null);
+  const wsTimeout = useRef<number | undefined>(undefined);
+  const pendingRead = useRef<AbortController | null>(null);
   const urlScanStarted = useRef(false);
   const usageLimitedRef = useRef(true);
 
   const invalidate = useCallback(() => {
     current.current++;
+    window.clearTimeout(wsTimeout.current);
+    pendingRead.current?.abort();
     wsRef.current?.close();
     wsRef.current = null;
     return current.current;
@@ -120,13 +124,15 @@ export function App() {
   }, []);
 
   const loadScan = useCallback(async (id: string, operation: number) => {
+    const request = new AbortController();
+    pendingRead.current = request;
     // At 2.5 seconds per poll, a viewer stays below the API limit of 30/min.
     let failures = 0;
     for (let attempt = 0; attempt < 360 && operation === current.current; attempt++) {
       if (attempt) await new Promise(resolve => setTimeout(resolve, 2500));
       if (operation !== current.current) return;
       try {
-        const data = await getScan(id) as unknown as StoredScan;
+        const data = await getScan(id, request.signal) as unknown as StoredScan;
         if (operation !== current.current) return;
         failures = 0;
         setScanTarget(data.target);
@@ -202,12 +208,23 @@ export function App() {
     const active = () => operation === current.current && wsRef.current === ws;
     const fallback = () => {
       if (!active()) return;
+      window.clearTimeout(wsTimeout.current);
       wsRef.current = null;
       ws.close();
       void loadScan(id, operation);
     };
+    // Proxies can leave a socket pending or connected without forwarding data.
+    // The backend sends a heartbeat every 20 seconds while a worker is quiet.
+    const resetTimeout = () => {
+      if (!active()) return;
+      window.clearTimeout(wsTimeout.current);
+      wsTimeout.current = window.setTimeout(fallback, 45000);
+    };
+    wsTimeout.current = window.setTimeout(fallback, 12000);
+    ws.onopen = resetTimeout;
     ws.onmessage = (e) => {
       if (!active()) return;
+      resetTimeout();
       try {
         const msg = JSON.parse(e.data);
         if (msg.type === 'module_start') {
@@ -217,6 +234,7 @@ export function App() {
           setModuleStatuses(prev => ({ ...prev, [msg.module]: toLiveStatus(msg.status) }));
           setProgressLog(prev => [...prev, moduleDoneLine(msg)]);
         } else if (msg.type === 'scan_error') {
+          window.clearTimeout(wsTimeout.current);
           wsRef.current = null;
           ws.close();
           showFailure(msg.error || 'Scan failed.');

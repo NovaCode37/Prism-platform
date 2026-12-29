@@ -519,6 +519,7 @@ export function ScanResults({ scan, onHome }: Props) {
   const [reportLoading, setReportLoading] = useState<'html' | 'pdf' | null>(null);
   const [localResults, setLocalResults] = useState<ScanResults>(scan.results);
   const [refreshingModules, setRefreshingModules] = useState<Record<string, boolean>>({});
+  const refreshRequest = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const r = localResults;
@@ -533,24 +534,38 @@ export function ScanResults({ scan, onHome }: Props) {
   useEffect(() => {
     setLocalResults(scan.results);
     setRefreshingModules({});
+    return () => {
+      refreshRequest.current?.abort();
+      refreshRequest.current = null;
+    };
   }, [scan.id, scan.results]);
 
   const isRefreshing = (module: string) => Boolean(refreshingModules[module]);
 
   const refreshModule = async (module: string, keys: string[] = [module]) => {
-    if (isRefreshing(module)) return;
+    if (refreshRequest.current) {
+      showToast(i18n('toolPanels.running'));
+      return;
+    }
+    const request = new AbortController();
+    refreshRequest.current = request;
     setRefreshingModules(prev => ({ ...prev, [module]: true }));
     try {
       const { scan_id } = await startScan(scan.target, scan.scan_type as ScanType, [module], true);
       let done: { status: string; results: ScanResults; error?: string } | null = null;
       for (let i = 0; i < 90; i += 1) {
-        await new Promise(res => setTimeout(res, 1500));
-        const d = await getScan(scan_id) as unknown as { status: string; results: ScanResults; error?: string };
+        await new Promise(res => setTimeout(res, 2500));
+        if (request.signal.aborted) return;
+        const d = await getScan(scan_id, request.signal) as unknown as { status: string; results: ScanResults; error?: string };
         if (d.status === 'completed') { done = d; break; }
         if (d.status === 'failed' || d.status === 'error') throw new Error(d.error || 'Module refresh failed');
       }
       if (!done) throw new Error('Module refresh timed out');
       const src = done.results as unknown as Record<string, unknown>;
+      if (!src || !keys.some(key => src[key] != null)) throw new Error('No result returned for this module');
+      const failed = keys.map(key => src[key] as ModuleStatusFields & { error?: string })
+        .find(data => data && modStatus(data) !== 'ok');
+      if (failed) throw new Error(failed.status_reason || failed.error || 'Module refresh failed');
       setLocalResults(prev => {
         const next = { ...prev } as Record<string, unknown>;
         for (const k of keys) if (k in src) next[k] = src[k];
@@ -558,9 +573,12 @@ export function ScanResults({ scan, onHome }: Props) {
       });
       showToast('Module refreshed');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Module refresh failed');
+      if (!request.signal.aborted) showToast(e instanceof Error ? e.message : 'Module refresh failed');
     } finally {
-      setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      if (refreshRequest.current === request) {
+        refreshRequest.current = null;
+        setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      }
     }
   };
 

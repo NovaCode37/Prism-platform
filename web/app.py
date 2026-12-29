@@ -104,6 +104,7 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         purge_task.cancel()
+        await asyncio.gather(purge_task, return_exceptions=True)
 
 app = FastAPI(
     title="PRISM",
@@ -138,12 +139,13 @@ if _TRUST_PROXY_HEADERS:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key", "Authorization"],
     allow_credentials=False,
 )
 
 _scans: Dict[str, Dict] = {}
+_scan_lock = threading.Lock()
 MAX_STORED_SCANS = int(os.getenv("MAX_STORED_SCANS") or "200")
 
 _SCANS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scan_data")
@@ -269,47 +271,61 @@ def _save_scan(scan_id: str, data: Dict) -> None:
             except OSError:
                 pass
 
+def _read_stored_scan(scan_id: str, *, reconcile: bool = True) -> Optional[Dict]:
+    try:
+        with open(_scan_path(scan_id), encoding="utf-8") as f:
+            stored = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(stored, dict) or stored.get("scan_id", scan_id) != scan_id:
+        return None
+    if reconcile and stored.get("status") == "running":
+        stored.update(status="error", error="Scan interrupted before completion")
+    if stored.get("results") is not None and not isinstance(stored["results"], dict):
+        stored.pop("results")
+        stored.update(status="error", error="Stored scan results are invalid")
+    if not isinstance(stored.get("progress", []), list):
+        stored["progress"] = []
+    return stored
+
+
 def _load_scan(scan_id: str) -> Optional[Dict]:
     if not isinstance(scan_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
         return None
-    if scan_id in _scans:
-        return _scans[scan_id]
-    p = _scan_path(scan_id)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                stored = json.load(f)
-                if isinstance(stored, dict):
-                    if stored.get("status") == "running":
-                        stored.update(status="error", error="Scan interrupted before completion")
-                    return clean_diagnostics(stored)
-        except Exception:
-            pass
-    return None
+    resident = _scans.get(scan_id)
+    if resident is not None:
+        return resident
+    stored = _read_stored_scan(scan_id)
+    return clean_diagnostics(stored) if stored is not None else None
 
 def _list_scans_from_disk(principal: Optional[str] = None) -> List[Dict]:
-    result = []
+    # The CLI sees files only. The API can also reconcile them with live jobs.
+    live = _scans.copy() if principal is not None else {}
     try:
-        for fname in os.listdir(_SCANS_DIR):
-            if not fname.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(_SCANS_DIR, fname), "r", encoding="utf-8") as f:
-                    s = json.load(f)
-            except Exception:
-                continue
-            if not isinstance(s, dict) or not isinstance(s.get("scan_id"), str):
-                continue
-            if s.get("started_at") is not None and not isinstance(s["started_at"], str):
-                continue
-            if principal is not None:
-                if (s.get("owner") or ANONYMOUS_PRINCIPAL) != principal:
-                    continue
-            result.append(s)
-    except Exception:
-        pass
-    result.sort(key=lambda s: s.get("started_at") or "", reverse=True)
-    return result[:50]
+        names = {name[:-5] for name in os.listdir(_SCANS_DIR) if name.endswith(".json")}
+    except FileNotFoundError:
+        names = set()
+    if not env_flag("PRISM_DEMO_MODE"):
+        names.update(live)
+    rows = []
+    for scan_id in names:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+            continue
+        scan = live.get(scan_id)
+        if scan is None:
+            scan = _read_stored_scan(scan_id, reconcile=principal is not None)
+        if not isinstance(scan, dict) or scan.get("scan_id") != scan_id:
+            continue
+        if principal is not None and not _scan_visible_to(scan, principal):
+            continue
+        if not all(isinstance(scan.get(field), str) for field in ("target", "scan_type")):
+            continue
+        if scan.get("started_at") is not None and not isinstance(scan["started_at"], str):
+            continue
+        row = {field: scan.get(field, "") for field in ("scan_id", "target", "scan_type", "status", "started_at")}
+        rows.append(row)
+    rows.sort(key=lambda row: (row["started_at"] or "", row["scan_id"]), reverse=True)
+    return rows[:50]
 
 def _scan_visible_to(scan: Dict, principal: str) -> bool:
     return (scan.get("owner") or ANONYMOUS_PRINCIPAL) == principal
@@ -319,7 +335,7 @@ def _evict_old_scans() -> None:
         return
     completed = sorted(
         ((k, v) for k, v in _scans.items() if v.get("status") in ("completed", "error")),
-        key=lambda x: x[1].get("started_at", ""),
+        key=lambda x: x[1].get("started_at") or "",
     )
     to_remove = len(_scans) - MAX_STORED_SCANS
     for k, _ in completed[:to_remove]:
@@ -401,10 +417,16 @@ def _run_watchlist_once(entry: Dict[str, Any]) -> None:
     from web import watchlist
     import cli
     wid = entry["id"]
+    entry = watchlist.get_watchlist(wid)
+    if not entry or entry["paused"] or entry["next_run"] > time.time():
+        return
     modules = entry.get("modules") or None
     try:
         results = asyncio.run(cli.run_scan(entry["target"], entry["scan_type"], modules))
     except Exception:
+        watchlist.mark_error(wid)
+        return
+    if not results or (results.get("opsec_score") or {}).get("risk_level") == "NOT_ASSESSED":
         watchlist.mark_error(wid)
         return
     alert = watchlist.record_run(wid, results)
@@ -421,15 +443,21 @@ def _run_watchlist_once(entry: Dict[str, Any]) -> None:
         _send_webhook(entry["webhook_url"], payload)
 
 def _watchlist_scheduler_loop() -> None:
-    poll = int(os.getenv("WATCHLIST_POLL_SECONDS") or "60")
+    try:
+        poll = max(1, int(os.getenv("WATCHLIST_POLL_SECONDS") or "60"))
+    except ValueError:
+        poll = 60
     while True:
         try:
             if env_flag("WATCHLIST_SCHEDULER", True):
                 from web import watchlist
                 for entry in watchlist.due_watchlists():
-                    _run_watchlist_once(entry)
+                    try:
+                        _run_watchlist_once(entry)
+                    except Exception:
+                        logger.warning("Could not process a scheduled watchlist entry")
         except Exception:
-            pass
+            logger.warning("Could not read the watchlist schedule")
         time.sleep(poll)
 
 _WATCHLIST_THREAD_NAME = "prism-watchlist-scheduler"
@@ -447,7 +475,7 @@ def _start_watchlist_scheduler() -> None:
         target=_watchlist_scheduler_loop, name=_WATCHLIST_THREAD_NAME, daemon=True
     ).start()
 
-def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
+def _send_webhook(url: str, payload: Dict[str, Any]) -> Optional[int]:
     from urllib.parse import urlparse
     try:
         parsed = urlparse(url)
@@ -483,9 +511,9 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
                 headers=headers,
                 extensions={"sni_hostname": original_host},
             )
-            client.send(request, follow_redirects=False)
+            return client.send(request, follow_redirects=False).status_code
     except Exception:
-        pass
+        return None
 
 def _validated_target(target: str, scan_type: str) -> tuple[str, str]:
     raw = validate_target(target)
@@ -756,39 +784,32 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         graph = build_graph(target, scan_type, results)
         results["graph"] = graph
 
-        _scans[scan_id].update(
-            {
-                "status": "completed",
-                "results": results,
-                "completed_at": datetime.now().isoformat(),
-            }
-        )
-        _save_scan(scan_id, _scans[scan_id])
-        await _push(scan_id, {"type": "scan_complete", "scan_id": scan_id})
-
     except Exception as exc:
-        safe_err = safe_reason(exc).split("\n")[0][:200]
-        _scans[scan_id].update({"status": "error", "error": safe_err})
-        _save_scan(scan_id, _scans[scan_id])
-        await _push(scan_id, {"type": "scan_error", "error": safe_err})
-    finally:
-        await _push(scan_id, {"type": "_done"})
-        if webhook_url:
-            scan_snapshot = _scans.get(scan_id, {})
-            payload = {
-                "scan_id": scan_id,
-                "target": target,
-                "scan_type": scan_type,
-                "status": scan_snapshot.get("status"),
-                "started_at": scan_snapshot.get("started_at"),
-                "completed_at": scan_snapshot.get("completed_at"),
-                "error": scan_snapshot.get("error"),
-                "results": {
-                    k: v for k, v in (scan_snapshot.get("results") or {}).items()
-                    if k not in ("graph", "report_path")
-                },
-            }
-            threading.Thread(target=_send_webhook, args=(webhook_url, payload), daemon=True).start()
+        error = safe_reason(exc).split("\n")[0][:200] or "Scan failed"
+        final = {"status": "error", "error": error}
+        event = {"type": "scan_error", "error": error}
+    else:
+        final = {"status": "completed", "results": results}
+        event = {"type": "scan_complete", "scan_id": scan_id}
+
+    # Keep the job running until its final write finishes. A concurrent clear
+    # or eviction can then never remove a file that a later event recreates.
+    scan = _scans[scan_id]
+    snapshot = {
+        **scan, **final, "completed_at": datetime.now().isoformat(),
+        "progress": [*scan.get("progress", []), event, {"type": "_done"}],
+    }
+    _save_scan(scan_id, snapshot)
+    with _scan_lock:
+        scan.update(snapshot)
+        _evict_old_scans()
+    if webhook_url:
+        payload = {key: snapshot.get(key) for key in ("status", "started_at", "completed_at", "error")}
+        payload.update(
+            scan_id=scan_id, target=target, scan_type=scan_type,
+            results={k: v for k, v in (snapshot.get("results") or {}).items() if k not in ("graph", "report_path")},
+        )
+        threading.Thread(target=_send_webhook, args=(webhook_url, payload), daemon=True).start()
 
 @app.get("/healthz", include_in_schema=False)
 async def healthz():
@@ -803,19 +824,27 @@ async def health():
 async def usage(request: Request):
     return get_usage(get_principal(request))
 
+async def _watchlist_io(operation, *args):
+    try:
+        return await asyncio.to_thread(operation, *args)
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Watchlist storage is unavailable.") from exc
+
+
 @app.post("/api/watchlist", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def create_watchlist_entry(request: Request, req: WatchlistRequest):
     from web import watchlist
-    target, scan_type = _validated_target(req.target, req.scan_type)
+    target, scan_type = await asyncio.to_thread(_validated_target, req.target, req.scan_type)
     webhook_url = None
     if req.webhook_url:
         try:
-            webhook_url = _validate_webhook_url(req.webhook_url.strip())
+            webhook_url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
     interval = max(1.0, min(float(req.interval_hours or 24.0), 24 * 30))
-    entry = watchlist.create_watchlist(
+    entry = await _watchlist_io(
+        watchlist.create_watchlist,
         get_principal(request), target, scan_type, req.modules, interval, webhook_url,
     )
     return entry
@@ -824,14 +853,14 @@ async def create_watchlist_entry(request: Request, req: WatchlistRequest):
 @limiter.limit("60/minute")
 async def list_watchlist(request: Request):
     from web import watchlist
-    return {"watchlists": watchlist.list_watchlists(get_principal(request))}
+    return {"watchlists": await _watchlist_io(watchlist.list_watchlists, get_principal(request))}
 
 @app.get("/api/watchlist/{watch_id}/alerts", dependencies=[Depends(require_api_key)])
 @limiter.limit("60/minute")
 async def watchlist_alerts(request: Request, watch_id: str):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    entry = watchlist.get_watchlist(watch_id)
+    entry = await _watchlist_io(watchlist.get_watchlist, watch_id)
     if not entry or (entry.get("owner") or ANONYMOUS_PRINCIPAL) != get_principal(request):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return {"id": watch_id, "alerts": entry.get("alerts", [])}
@@ -841,7 +870,7 @@ async def watchlist_alerts(request: Request, watch_id: str):
 async def delete_watchlist_entry(request: Request, watch_id: str):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    if not watchlist.delete_watchlist(watch_id, get_principal(request)):
+    if not await _watchlist_io(watchlist.delete_watchlist, watch_id, get_principal(request)):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return {"deleted": watch_id}
 
@@ -850,7 +879,7 @@ async def delete_watchlist_entry(request: Request, watch_id: str):
 async def patch_watchlist_entry(request: Request, watch_id: str, req: WatchlistPatchRequest):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    entry = watchlist.set_paused(watch_id, get_principal(request), req.paused)
+    entry = await _watchlist_io(watchlist.set_paused, watch_id, get_principal(request), req.paused)
     if entry is None:
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return entry
@@ -862,7 +891,7 @@ class TestWebhookRequest(BaseModel):
 @limiter.limit("10/minute")
 async def test_webhook(request: Request, req: TestWebhookRequest):
     try:
-        url = _validate_webhook_url(req.webhook_url.strip())
+        url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     payload = {
@@ -875,12 +904,12 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
         "changes": ["+test.example.com"],
     }
     try:
-        _send_webhook(url, payload)
+        status = await asyncio.to_thread(_send_webhook, url, payload)
     except Exception as e:
-        logger.exception("Webhook delivery test failed")
         status = getattr(getattr(e, "response", None), "status_code", None)
+    if not isinstance(status, int) or not 200 <= status < 300:
         message = "Webhook could not be delivered"
-        if status is not None:
+        if isinstance(status, int):
             message += f" (HTTP {status})"
         return JSONResponse({"error": message}, status_code=502)
     return {"ok": True, "url": url}
@@ -888,23 +917,20 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
 @app.post("/api/scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def start_scan(request: Request, req: ScanRequest):
-    target, scan_type = _validated_target(req.target, req.scan_type)
+    target, scan_type = await asyncio.to_thread(_validated_target, req.target, req.scan_type)
 
     webhook_url = None
     if req.webhook_url:
         try:
-            webhook_url = _validate_webhook_url(req.webhook_url.strip())
+            webhook_url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
     principal = get_principal(request)
     check_scan_quota(principal)
-    record_scan(principal)
-
     scan_id = str(uuid.uuid4())
 
-    _evict_old_scans()
-    _scans[scan_id] = {
+    scan = {
         "scan_id": scan_id,
         "target": target,
         "scan_type": scan_type,
@@ -916,18 +942,25 @@ async def start_scan(request: Request, req: ScanRequest):
         "modules": req.modules,
         "force_refresh": req.force_refresh,
     }
-    _save_scan(scan_id, _scans[scan_id])
+    with _scan_lock:
+        _scans[scan_id] = scan
+        _evict_old_scans()
 
     def _run_in_thread():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(_execute_scan(scan_id, target, scan_type, req.modules, webhook_url))
-        finally:
-            loop.close()
+        _save_scan(scan_id, scan)
+        asyncio.run(_execute_scan(scan_id, target, scan_type, req.modules, webhook_url))
 
-    threading.Thread(target=_run_in_thread, daemon=True).start()
+    try:
+        threading.Thread(target=_run_in_thread, daemon=True).start()
+    except RuntimeError as exc:
+        failed = dict(scan, status="error", error="Unable to start scan worker")
+        await asyncio.to_thread(_save_scan, scan_id, failed)
+        with _scan_lock:
+            scan.update(failed)
+            _evict_old_scans()
+        raise HTTPException(status_code=503, detail=failed["error"]) from exc
 
+    record_scan(principal)
     return {"scan_id": scan_id, "scan_type": scan_type}
 
 @app.get("/api/scan/{scan_id}", dependencies=[Depends(require_api_key)])
@@ -1151,15 +1184,25 @@ async def download_report_pdf(request: Request, scan_id: str, lang: str = "en"):
     return await _download_report(request, scan_id, lang, "pdf")
 
 
+def _text_field(body: dict, field: str) -> str:
+    value = body.get(field, "")
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail=f"{field} must be a string.")
+    return value.strip()
+
+
 @app.post("/api/url-scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def scan_url(request: Request, req: dict):
-    url = req.get("url", "").strip()
+    url = _text_field(req, "url")
     if not url or len(url) > 2048:
         return JSONResponse({"error": "No URL provided or URL too long"}, status_code=400)
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
-    validate_url_not_private(url)
+    try:
+        await asyncio.to_thread(validate_url_not_private, url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid URL.") from exc
     from modules.url_scanner import URLScanner
     loop = asyncio.get_running_loop()
     result = await loop.run_in_executor(None, URLScanner().scan, url)
@@ -1212,7 +1255,7 @@ def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
 @app.post("/api/mac-lookup", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def mac_lookup(request: Request, req: dict):
-    mac = req.get("mac", "").strip()
+    mac = _text_field(req, "mac")
     if not mac or len(mac) > 17:
         return JSONResponse({"error": "No MAC address provided or format too long"}, status_code=400)
     mac_pattern = re.compile(r'^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$')
@@ -1247,7 +1290,7 @@ async def mac_lookup(request: Request, req: dict):
 @app.post("/api/crypto", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def crypto_lookup(request: Request, req: dict):
-    address = req.get("address", "").strip()
+    address = _text_field(req, "address")
     if not address or len(address) > 256:
         return JSONResponse({"error": "No address provided or address too long"}, status_code=400)
     from modules.crypto_lookup import CryptoLookup
@@ -1258,7 +1301,7 @@ async def crypto_lookup(request: Request, req: dict):
 @app.post("/api/darkweb", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def darkweb_search(request: Request, req: dict):
-    query = req.get("query", "").strip()
+    query = _text_field(req, "query")
     if not query or len(query) > 512:
         return JSONResponse({"error": "No query provided or query too long"}, status_code=400)
     from modules.darkweb_search import DarkWebSearch
@@ -1281,7 +1324,7 @@ async def decode_qr(request: Request, file: UploadFile = File(...)):
 @app.post("/api/email-headers", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def analyze_email_headers(request: Request, req: dict):
-    raw = req.get("headers", "").strip()
+    raw = _text_field(req, "headers")
     if not raw or len(raw) > 50000:
         return JSONResponse({"error": "No headers provided or input too large"}, status_code=400)
     from modules.email_header_analyzer import analyze_headers
@@ -1375,14 +1418,16 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
             timeout=(10, int(os.getenv("LLM_TIMEOUT", "90") or 90)),
             proxies=config.LLM_PROXIES,
         )
-    except Exception as e:
-        return {"error": f"{provider['name']} could not be reached: {str(e)[:150]}"}
+    except Exception:
+        return {"error": f"{provider['name']} could not be reached"}
     try:
         data = r.json()
     except ValueError:
-        return {"error": f"HTTP {r.status_code} from {provider['name']}: {r.text[:200]}"}
-    if not isinstance(data, dict):
-        return {"error": f"Unexpected response from {provider['name']}: {str(data)[:200]}"}
+        return {"error": f"Invalid response from {provider['name']} (HTTP {r.status_code})"}
+    if isinstance(data, dict) and data.get("error"):
+        return {"error": data["error"]}
+    if not isinstance(data, dict) or not r.ok:
+        return {"error": f"Unexpected response from {provider['name']} (HTTP {r.status_code})"}
     return data
 
 
@@ -1394,12 +1439,16 @@ def _llm_complete(payload: Dict[str, Any]) -> Dict[str, Any]:
     attempts = []
     for provider in providers:
         data = _call_llm(provider, payload)
-        if data.get("choices"):
-            return {"text": data["choices"][0]["message"]["content"],
+        choices = data.get("choices")
+        first = choices[0] if isinstance(choices, list) and choices else None
+        reply = first.get("message") if isinstance(first, dict) else None
+        content = reply.get("content") if isinstance(reply, dict) else None
+        if isinstance(content, str) and content.strip():
+            return {"text": content,
                     "model": data.get("model") or provider["model"],
                     "provider": provider["name"]}
         message = _llm_error_message(data.get("error")) if data.get("error") else f"no choices returned by {provider['name']}"
-        attempts.append(f"{provider['name']}: {message}")
+        attempts.append(f"{provider['name']}: {safe_reason(message)[:200]}")
 
     if len(attempts) == 1:
         return {"error": attempts[0].split(": ", 1)[-1], "tried": attempts}
@@ -1449,7 +1498,7 @@ async def ai_chat(request: Request, req: dict):
     if not llm_providers():
         return JSONResponse({"error": "No LLM provider configured. Set LLM_API_KEY, OPENROUTER_API_KEY or GROQ_API_KEY in .env."}, status_code=400)
     scan_id = req.get("scan_id")
-    message = req.get("message", "").strip()
+    message = _text_field(req, "message")
     if not message:
         return JSONResponse({"error": "No message provided"}, status_code=400)
     scan = _load_scan(scan_id) if scan_id else None
@@ -1486,64 +1535,51 @@ async def ai_chat(request: Request, req: dict):
 @app.get("/api/scans", dependencies=[Depends(require_api_key)])
 @limiter.limit("30/minute")
 async def list_scans(request: Request):
-    all_scans = _list_scans_from_disk(principal=get_principal(request))
-    return [
-        {
-            "scan_id": s.get("scan_id", ""),
-            "target": s.get("target", ""),
-            "scan_type": s.get("scan_type", ""),
-            "status": s.get("status", ""),
-            "started_at": s.get("started_at", ""),
-        }
-        for s in all_scans
-    ]
+    try:
+        return await asyncio.to_thread(_list_scans_from_disk, get_principal(request))
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Scan history is unavailable.") from exc
+
+
+def _clear_history(principal: str) -> int:
+    names = {name[:-5] for name in os.listdir(_SCANS_DIR) if name.endswith(".json")}
+    deletions = 0
+    for scan_id in names.union(_scans.copy()):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+            continue
+        path = _scan_path(scan_id)
+        if scan_id in names:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    stored = json.load(f)
+            except (ValueError, FileNotFoundError):
+                continue
+            if (not isinstance(stored, dict) or stored.get("scan_id") != scan_id
+                    or not _scan_visible_to(stored, principal)):
+                continue
+        with _scan_lock:
+            resident = _scans.get(scan_id)
+            if resident and (not _scan_visible_to(resident, principal) or resident.get("status") == "running"):
+                continue
+            if scan_id not in names and not resident:
+                continue
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                if not resident:
+                    continue
+            _scans.pop(scan_id, None)
+            deletions += 1
+    return deletions
+
 
 @app.delete("/api/scans", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def clear_scans(request: Request):
-    principal = get_principal(request)
-
-    def _purge() -> List[str]:
-        deleted = []
-        for fname in os.listdir(_SCANS_DIR):
-            if not fname.endswith(".json"):
-                continue
-
-            path = os.path.join(_SCANS_DIR, fname)
-
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    scan = json.load(f)
-            except Exception:
-                continue
-
-            if not isinstance(scan, dict) or not _scan_visible_to(scan, principal):
-                continue
-            scan_id = fname[:-5]
-            if scan.get("scan_id") != scan_id or _scans.get(scan_id, {}).get("status") == "running":
-                continue
-
-            try:
-                os.remove(path)
-                deleted.append(scan_id)
-            except Exception:
-                pass
-
-        return deleted
-
     try:
-        loop = asyncio.get_running_loop()
-        deleted = await loop.run_in_executor(None, _purge)
-        for scan_id in deleted:
-            resident = _scans.get(scan_id)
-            if resident and _scan_visible_to(resident, principal):
-                _scans.pop(scan_id, None)
-        return {"deleted": len(deleted)}
-
-    except Exception as e:
-        return _server_error(e, "clear scans")
-
-
+        return {"deleted": await asyncio.to_thread(_clear_history, get_principal(request))}
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Could not clear scan history.") from exc
 
 
 @app.websocket("/ws/{scan_id}")

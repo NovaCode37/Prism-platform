@@ -73,6 +73,21 @@ it('recovers a completed scan once after a socket disconnect', async () => {
   expect(getScan).toHaveBeenCalledTimes(1);
 });
 
+it('falls back once if the socket never opens', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(getScan).mockResolvedValue({
+      id: 'fixture', target: 'example.test', scan_type: 'domain', modules: [], status: 'completed', results: {},
+    });
+    submit();
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+    expect(screen.getByText('Finished result')).toBeTruthy();
+    expect(getScan).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('ignores a late response from a previous view', async () => {
   let resolve!: (value: { scan_id: string }) => void;
   vi.mocked(startScan).mockReturnValue(new Promise(done => { resolve = done; }));

@@ -187,6 +187,20 @@ def test_websocket_replays_progress_after_reconnecting(monkeypatch, tmp_path):
         assert [reconnected.receive_json() for _ in range(3)] == scan["progress"]
 
 
+def test_invalid_stored_results_remain_readable_as_errors(monkeypatch, tmp_path):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
+    scan_id = _seed_finished_scan(module, KEY_A)
+    stored = module._scans.pop(scan_id)
+    stored.update(results=["invalid"], progress=None)
+    module._save_scan(scan_id, stored)
+    client = TestClient(module.app)
+    scan = client.get(f"/api/scan/{scan_id}", headers=_headers(KEY_A)).json()
+    history = client.get("/api/scans", headers=_headers(KEY_A)).json()
+    assert history[0]["status"] == scan["status"] == "error"
+    assert "results" not in scan and scan["progress"] == []
+
+
 def test_unfinished_scan_from_previous_process_is_interrupted(monkeypatch, tmp_path):
     module = _load_app(monkeypatch)
     monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
@@ -194,6 +208,8 @@ def test_unfinished_scan_from_previous_process_is_interrupted(monkeypatch, tmp_p
     stored = module._scans.pop(scan_id)
     stored.update(status="running", results=None)
     module._save_scan(scan_id, stored)
+    history = TestClient(module.app).get("/api/scans", headers=_headers(KEY_A)).json()
+    assert [(item["scan_id"], item["status"]) for item in history] == [(scan_id, "error")]
     scan = module._load_scan(scan_id)
     assert scan["status"] == "error"
     assert "interrupted" in scan["error"]

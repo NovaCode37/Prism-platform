@@ -20,7 +20,7 @@ try {
     }).outputText.replace(/from '\.\/(prism-config|url-utils)'/g, "from './$1.mjs'");
     await writeFile(path.join(tmp, `${name}.mjs`), compiled, 'utf8');
   }
-  const { getScan } = await import(pathToFileURL(path.join(tmp, 'api.mjs')).href);
+  const { getScan, listScans, setWatchlistPaused } = await import(pathToFileURL(path.join(tmp, 'api.mjs')).href);
 
   const requested = [];
   const respond = (status, body) => {
@@ -45,6 +45,13 @@ try {
 
   respond(200, '<html>proxy error</html>');
   await assert.rejects(getScan('abc123'), { message: /^Invalid JSON from server/ });
+
+  respond(503, '<html>gateway unavailable</html>');
+  await assert.rejects(listScans(), { message: 'HTTP 503' });
+  respond(200, JSON.stringify([{}]));
+  await assert.rejects(listScans(), { message: 'Invalid scan history from server' });
+  respond(422, JSON.stringify({ detail: [{ msg: 'Missing value' }] }));
+  await assert.rejects(setWatchlistPaused('abc123', true), { message: 'HTTP 422: Missing value' });
 
   console.log('get scan tests passed');
 } finally {

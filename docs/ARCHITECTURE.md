@@ -250,7 +250,7 @@ The reference deployment uses:
 - Static Next.js export served by FastAPI in the Docker image
 - Same-origin API/WebSocket routing via `/api/*` and `/ws/*`; use matching `PRISM_BASE_PATH` and `NEXT_PUBLIC_BASE_PATH` for subpath deployments such as `/prism`
 - Trusted proxy headers enabled only with `TRUST_PROXY_HEADERS=true` and restricted `FORWARDED_ALLOW_IPS`
-- `module_cache/` and `scan_data/` mounted on persistent volume
+- Named Compose volumes for `scan_data/`, `watchlist_data/` and `module_cache/`. The demo keeps its read-only example scans.
 - Redis is optional — currently scan state is on-disk for simplicity
 
-See `docker-compose.yml` for a one-command stack.
+See `docker-compose.yml` for a one-command stack. Before recreating an older container that stores data in its writable layer, back up those three directories and restore the data to the new volumes with ownership for UID 1000. Compose does not migrate files from a previous container automatically.
