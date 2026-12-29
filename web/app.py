@@ -31,7 +31,9 @@ from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
 from modules.diagnostics import clean_diagnostics, safe_reason
-from modules import get_proxies
+from modules.maigret_wrapper import has_maigret_binary
+from modules import get_proxies, get_with_retry
+from modules.proxy_fallback import post_completion
 from modules.targets import detect_type as _detect_type, prepare_target
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
@@ -54,21 +56,21 @@ def llm_providers() -> List[Dict[str, str]]:
             "name": "custom",
             "url": custom_url or config.OPENROUTER_URL,
             "key": custom_key or "local",
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.OPENROUTER_API_KEY and not any(p["key"] == config.OPENROUTER_API_KEY for p in providers):
         providers.append({
             "name": "openrouter",
             "url": config.OPENROUTER_URL,
             "key": config.OPENROUTER_API_KEY,
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.GROQ_API_KEY and not any(p["key"] == config.GROQ_API_KEY for p in providers):
         providers.append({
             "name": "groq",
             "url": config.GROQ_URL,
             "key": config.GROQ_API_KEY,
-            "model": os.getenv("GROQ_MODEL", "").strip() or "llama-3.1-8b-instant",
+            "model": os.getenv("GROQ_MODEL", "").strip() or config.DEFAULT_GROQ_MODEL,
         })
     return providers
 
@@ -661,7 +663,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                 from modules.onion_checker import OnionChecker
                 results["onion"] = await _run_module(scan_id, "onion", OnionChecker().check, target)
 
-            if want("censys"):
+            if want("censys") and (scan_type == "ip" or not all_modules):
                 from modules.censys_lookup import CensysLookup
                 cl = CensysLookup()
                 if scan_type == "domain":
@@ -733,7 +735,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         "name": ", ".join(owner.get("names", [])) or None,
                         "address": owner.get("city"),
                         "source": ", ".join(owner.get("sources", [])) or None,
-                    } if owner else None,
+                    } if owner and classify(owner) == OK else None,
                 }
 
         elif scan_type == "telegram":
@@ -758,7 +760,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         for r in bb.results
                     ]
 
-            if want("maigret"):
+            if want("maigret") and (not all_modules or has_maigret_binary()):
                 from modules.maigret_wrapper import MaigretWrapper
                 results["maigret"] = await _run_module(
                     scan_id, "maigret", MaigretWrapper().search, target
@@ -1236,8 +1238,10 @@ def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
     """
     result: Dict[str, Any] = {"mac": normalized_mac, "vendor": None, "source": "api"}
     try:
-        resp = _requests.get(
+        resp = get_with_retry(
             f"https://api.macvendors.com/{normalized_mac}",
+            service_lookup=True,
+            attempts=1,
             timeout=10,
             proxies=get_proxies(),
         )
@@ -1409,8 +1413,14 @@ def _looks_geo_blocked(message: str) -> bool:
 def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, Any]:
     body = dict(payload)
     body["model"] = provider["model"]
+    # Reasoning consumes the same small completion budget as the visible answer.
+    # Only use provider-specific options on the known built-in models.
+    if provider["name"] == "openrouter" and body["model"] == config.DEFAULT_OPENROUTER_MODEL:
+        body.setdefault("reasoning", {"enabled": False})
+    elif provider["name"] == "groq" and body["model"] == config.DEFAULT_GROQ_MODEL:
+        body.setdefault("reasoning_effort", "low")
     try:
-        r = _requests.post(
+        r = post_completion(
             provider["url"],
             headers={"Authorization": f"Bearer {provider['key']}", "Content-Type": "application/json",
                      "HTTP-Referer": "https://getprism.su", "X-Title": "PRISM OSINT"},
@@ -1418,6 +1428,10 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
             timeout=(10, int(os.getenv("LLM_TIMEOUT", "90") or 90)),
             proxies=config.LLM_PROXIES,
         )
+    except _requests.exceptions.ProxyError:
+        return {"error": f"Proxy connection failed for {provider['name']}"}
+    except _requests.Timeout:
+        return {"error": f"Request to {provider['name']} timed out"}
     except Exception:
         return {"error": f"{provider['name']} could not be reached"}
     try:
@@ -1443,17 +1457,31 @@ def _llm_complete(payload: Dict[str, Any]) -> Dict[str, Any]:
         first = choices[0] if isinstance(choices, list) and choices else None
         reply = first.get("message") if isinstance(first, dict) else None
         content = reply.get("content") if isinstance(reply, dict) else None
+        if isinstance(content, list):
+            content = "".join(
+                part["text"] for part in content if isinstance(part, dict)
+                and part.get("type") == "text" and isinstance(part.get("text"), str)
+            )
         if isinstance(content, str) and content.strip():
             return {"text": content,
                     "model": data.get("model") or provider["model"],
                     "provider": provider["name"]}
-        message = _llm_error_message(data.get("error")) if data.get("error") else f"no choices returned by {provider['name']}"
+        if data.get("error"):
+            message = _llm_error_message(data["error"])
+        elif not isinstance(first, dict):
+            message = "no completion choices returned"
+        elif first.get("finish_reason") == "length":
+            message = "completion token limit reached before any answer text"
+        elif first.get("error") or first.get("finish_reason") == "error":
+            message = "provider failed while generating the answer"
+        else:
+            message = "completion contained no answer text"
         attempts.append(f"{provider['name']}: {safe_reason(message)[:200]}")
 
     if len(attempts) == 1:
         return {"error": attempts[0].split(": ", 1)[-1], "tried": attempts}
     blocked = [a for a in attempts if _looks_geo_blocked(a)]
-    lead = "Every configured LLM provider refused the request."
+    lead = "No configured LLM provider returned a completion."
     if blocked:
         lead += " Providers commonly reject traffic from datacentre regions at their edge."
     return {"error": lead + " " + "; ".join(attempts), "tried": attempts}
@@ -1639,6 +1667,9 @@ def _frontend_config_script() -> str:
         "basePath": _BASE_PATH,
         "demoMode": env_flag("PRISM_DEMO_MODE"),
     }
+    # A separately hosted API can have a different set of binaries.
+    if not config["apiUrl"] and not has_maigret_binary():
+        config["unavailableModules"] = ["maigret"]
     payload = json.dumps(config, separators=(",", ":")).replace("</", "<\\/")
     return f'<script id="prism-runtime-config">window.__PRISM_CONFIG__={payload};</script>'
 

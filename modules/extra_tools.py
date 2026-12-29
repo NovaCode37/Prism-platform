@@ -182,6 +182,7 @@ class GeoIPLookup:
             response = get_with_retry(
                 url,
                 params=params,
+                service_lookup=True,
                 timeout=10,
                 proxies=proxies,  
             )

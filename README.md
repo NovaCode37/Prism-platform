@@ -60,7 +60,7 @@ PRISM queries 20-odd external sources and puts what comes back in one place. Tar
 **Stack:**
 - **Backend**: Python 3.10+, FastAPI, asyncio, WebSocket, Pydantic, slowapi (rate limiting), xhtml2pdf (PDF)
 - **Frontend**: Next.js 16 (App Router), React, TypeScript, Tailwind CSS, Leaflet (maps)
-- **AI**: OpenRouter (Nvidia Nemotron) or Groq (Llama-3) for summary and chat
+- **AI**: OpenRouter (NVIDIA Nemotron 3.5 Lightning) or Groq (GPT-OSS 20B) for summary and chat
 - **Infrastructure**: Docker, docker-compose, GitHub Actions CI/CD
 - **Tests**: pytest, 500+ cases, network mocked
 
@@ -316,6 +316,7 @@ The handful most people touch:
 | `TRUST_PROXY_HEADERS` + `FORWARDED_ALLOW_IPS` | Needed behind nginx or Caddy, so rate limiting sees the real client address |
 | `PRISM_BASE_PATH` | Serve PRISM under a subpath such as `/prism` |
 | `MODULE_PROXY` / `LLM_PROXY` | Route module and AI traffic through a proxy ([guide](docs/proxies.md)) |
+| `PROXY_DIRECT_FALLBACK` | Optional [direct retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendors, CoinGecko prices and AI. Off by default. The provider can see the host IP. |
 | `OPENROUTER_API_KEY` / `GROQ_API_KEY` | Turn on the AI summary and chat |
 
 Every variable, both auth modes in full, the nginx and Caddy examples, subpath
@@ -531,6 +532,8 @@ Try the live demo, or spin it up with the one-command Docker demo.
 **Which LLM does the AI summary use?**
 Any OpenAI-compatible endpoint. OpenRouter, Groq, GigaChat and a local Ollama all work. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env` to point at your own provider, plus `LLM_PROXY` if the request needs to go through a proxy. Every key you configure becomes a provider, and they are tried in order until one answers, so a blocked or rate-limited provider falls through to the next.
 
+OpenRouter defaults to `nvidia/nemotron-3.5-lightning:free`. Groq defaults to `openai/gpt-oss-20b`. If you pinned a retired model, update or clear `LLM_MODEL` for OpenRouter or `GROQ_MODEL` for Groq and recreate the application container.
+
 **How do I run the AI locally, with nothing leaving the machine?**
 The compose file ships an Ollama service behind a profile, so it stays out of the way unless you ask for it:
 
@@ -591,7 +594,7 @@ PRISM is built by one person, with AI assistance as part of the workflow. Everyt
 PRISM stands on the shoulders of excellent open-source projects and public data sources.
 
 **Tools & techniques**
-- [Maigret](https://github.com/soxoj/maigret): username search across thousands of sites (run as a subprocess; included in requirements.txt, not in the Docker image, where the module reports itself as skipped)
+- [Maigret](https://github.com/soxoj/maigret) provides optional username search across thousands of sites. The Python requirements include it. The standard Docker image omits it, so the dashboard shows it as unavailable and leaves it out of automatic selections. Explicit API requests still report it as skipped when absent.
 - Username heuristics inspired by [Sherlock](https://github.com/sherlock-project/sherlock) and [Blackbird](https://github.com/p1ngul1n0/blackbird)
 
 **Data sources & APIs**

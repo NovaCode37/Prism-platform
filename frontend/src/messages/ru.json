@@ -37,6 +37,7 @@
     "targetPlaceholder": "домен, IP, почта, телефон…",
     "scanType": "Тип сканирования",
     "modulesTitle": "Модули",
+    "moduleUnavailable": "Недоступно",
     "history": "История",
     "compare": "Сравнить",
     "compareSelected": "Сравнить выбранные",

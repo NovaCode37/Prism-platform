@@ -1,15 +1,34 @@
 import subprocess
 import os
+import shutil
 import re
 import json
 import threading
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 import sys
-sys.path.append('..')
+if __name__ == "__main__":
+    sys.path.append('..')
 from config import OUTPUT_DIR, Colors
 from modules import get_proxies
 from modules.module_status import annotate, ERROR, OK, SKIPPED
+
+
+def _default_paths():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return (
+        os.path.join(root, "venv-maigret", "bin", "maigret"),
+        os.path.join(root, "venv-maigret", "Scripts", "maigret.exe"),
+        "maigret",
+    )
+
+
+def has_maigret_binary() -> bool:
+    """Check availability without running an external program on page load."""
+    custom = os.getenv("MAIGRET_BIN")
+    if custom and os.path.isfile(custom):
+        return os.access(custom, os.X_OK)
+    return any(shutil.which(path) is not None for path in _default_paths())
 
 
 class MaigretWrapper:
@@ -23,13 +42,7 @@ class MaigretWrapper:
         if custom and os.path.isfile(custom):
             return custom
 
-        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        candidates = [
-            os.path.join(project_root, "venv-maigret", "bin", "maigret"),
-            os.path.join(project_root, "venv-maigret", "Scripts", "maigret.exe"),
-            "maigret",
-        ]
-        for path in candidates:
+        for path in _default_paths():
             try:
                 result = subprocess.run(
                     [path, "--version"],

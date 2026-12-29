@@ -17,10 +17,14 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-lightning:free"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 LLM_API_KEY = os.getenv("LLM_API_KEY") or OPENROUTER_API_KEY or GROQ_API_KEY
 LLM_BASE_URL = os.getenv("LLM_BASE_URL") or (OPENROUTER_URL if OPENROUTER_API_KEY else GROQ_URL)
-LLM_MODEL = os.getenv("LLM_MODEL") or ("nvidia/nemotron-3-nano-30b-a3b:free" if OPENROUTER_API_KEY else "llama-3.1-8b-instant")
+LLM_MODEL = os.getenv("LLM_MODEL", "").strip() or (
+    DEFAULT_OPENROUTER_MODEL if OPENROUTER_API_KEY else (os.getenv("GROQ_MODEL", "").strip() or DEFAULT_GROQ_MODEL)
+)
 LLM_PROXY = os.getenv("LLM_PROXY", "").strip()
 LLM_PROXIES = {"http": LLM_PROXY, "https": LLM_PROXY} if LLM_PROXY else None
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "30"))

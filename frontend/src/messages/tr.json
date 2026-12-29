@@ -37,6 +37,7 @@
     "targetPlaceholder": "alan adı, IP, e-posta, telefon…",
     "scanType": "Tarama Türü",
     "modulesTitle": "Modüller",
+    "moduleUnavailable": "Kullanılamıyor",
     "history": "Geçmiş",
     "compare": "Karşılaştır",
     "compareSelected": "Seçilenleri karşılaştır",

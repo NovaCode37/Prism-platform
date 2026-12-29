@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Topbar } from './Topbar';
 import { KeyboardShortcutsPanel } from './KeyboardShortcutsPanel';
 import { useShortcutsPanel } from '@/lib/useShortcutsPanel';
-import { Sidebar } from './Sidebar';
+import { Sidebar, availableModules } from './Sidebar';
 import { IdleView } from './views/IdleView';
 import { ScanProgress } from './views/ScanProgress';
 import { ScanResults } from './views/ScanResults';
@@ -14,7 +14,6 @@ import { WatchlistView } from './views/WatchlistView';
 import { startScan, getWsUrl, getScan, getUsage } from '@/lib/api';
 import { detectScanType, normalizeScanTarget } from '@/lib/scan-target';
 import { useTranslations } from '@/lib/i18n';
-import { MODULE_MAP } from './Sidebar';
 import type { ScanType, ScanStatus, ToolMode, ScanResults as ScanResultsType, ScanMeta, LiveModuleStatus, UsageData } from '@/lib/types';
 
 type View = 'idle' | 'tool' | 'scanning' | 'results' | 'compare' | 'watchlist';
@@ -281,7 +280,7 @@ export function App() {
       if (!target) return;
       const type = detectScanType(target);
       window.history.replaceState({}, '', window.location.pathname);
-      handleScan(target, type, MODULE_MAP[type]);
+      handleScan(target, type, availableModules(type));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [handleScan]);

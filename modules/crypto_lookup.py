@@ -84,6 +84,7 @@ class CryptoLookup:
                 proxies = get_proxies()
                 r = get_with_retry(
                     "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin,nano&vs_currencies=usd",
+                    service_lookup=True,
                     timeout=6,
                     proxies=proxies,
                 )

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ErrorPage from '@/app/error';
 import { I18nProvider } from '@/lib/i18n';
+import * as api from '@/lib/api';
 import type { OpsecFinding } from '@/lib/types';
 import { ScanResults } from '../ScanResults';
 
@@ -32,6 +33,33 @@ function results(message: OpsecFinding['message']) {
 }
 
 describe('result error boundaries', () => {
+  it('updates validated phone data and shows an optional reverse lookup failure separately', async () => {
+    const scan = {
+      ...scanWithMessage('fixture'),
+      scan_type: 'phone' as const,
+      results: { phone: { valid: true, carrier: 'Previous carrier' } },
+    };
+    const updated = {
+      hlr: { status: 'ok' },
+      phone: { valid: true, carrier: 'Updated carrier', reverse: null },
+      phone_owner: { status: 'error' as const, error: 'Reverse lookup unavailable (timeout).' },
+    };
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, 'startScan').mockResolvedValue({ scan_id: 'offline' });
+      vi.spyOn(api, 'getScan').mockResolvedValue({ ...scan, results: updated });
+      render(<I18nProvider><ScanResults scan={scan} onHome={() => {}} /></I18nProvider>);
+      fireEvent.click(screen.getByRole('button', { name: 'Phone' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh module' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+      expect(screen.getByText('Updated carrier')).toBeTruthy();
+      expect(screen.getByText('Reverse lookup unavailable (timeout).')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('keeps incomplete provider results distinct from a clean assessment', () => {
     const scan = scanWithMessage('fixture');
     render(

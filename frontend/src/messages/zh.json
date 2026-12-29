@@ -37,6 +37,7 @@
     "targetPlaceholder": "域名、IP、邮箱、电话…",
     "scanType": "扫描类型",
     "modulesTitle": "模块",
+    "moduleUnavailable": "不可用",
     "history": "历史记录",
     "compare": "对比",
     "compareSelected": "对比所选",
