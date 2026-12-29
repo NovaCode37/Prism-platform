@@ -13,7 +13,9 @@ def normalize_target(target: str) -> str:
         return value
 
     is_url = value.lower().startswith(("http://", "https://"))
-    if is_url or value.startswith("[") or re.match(r"^[^/@:\s]+\.[^/@:\s]+:\d+", value):
+    host_part, separator, port_part = value.partition(":")
+    has_port = bool(separator and "." in host_part and port_part[:1].isdigit())
+    if is_url or value.startswith("[") or has_port:
         try:
             parsed = urlsplit(value if is_url else "//" + value)
             host = parsed.hostname
