@@ -4,7 +4,7 @@ from typing import Dict, Any, Optional
 import sys
 sys.path.append('..')
 from config import Colors
-from modules.module_status import annotate, print_status_notice, OK, SKIPPED, ERROR
+from modules.module_status import annotate, print_status_notice, OK, SKIPPED, ERROR, RATE_LIMITED
 from modules import get_proxies, get_with_retry
 
 
@@ -112,21 +112,26 @@ class TelegramLookup:
                     timeout=10,
                     proxies=proxies,  
                 )
+                if r.status_code == 429:
+                    return annotate(result, RATE_LIMITED, "Telegram rate limit reached")
                 data = r.json()
-                if data.get("ok") and data.get("result"):
+                if not isinstance(data, dict):
+                    return annotate(result, ERROR, "Unexpected Telegram response")
+                if r.status_code == 200 and data.get("ok") and isinstance(data.get("result"), dict) and data["result"]:
                     chat = data["result"]
-                    result["found"] = True
-                    result["status"] = OK
                     result["name"] = (chat.get("first_name", "") + " " + chat.get("last_name", "")).strip() or chat.get("title")
                     result["username"] = chat.get("username")
                     result["entity_type"] = chat.get("type", "unknown")
                     result["bio"] = chat.get("bio") or chat.get("description")
                     result["url"] = f"https://t.me/{chat['username']}" if chat.get("username") else None
                     result["subscribers"] = chat.get("member_count")
-                else:
-                    result["error"] = data.get("description", "Not found")
-            except Exception as e:
-                result["error"] = str(e)
+                    result["found"] = True
+                    return annotate(result, OK)
+                if r.status_code in (200, 400) and "chat not found" in str(data.get("description")).lower():
+                    return annotate(result, OK, "Telegram chat not found")
+                return annotate(result, ERROR, f"Telegram lookup failed (HTTP {r.status_code})")
+            except Exception:
+                return annotate(result, ERROR, "Telegram request failed or returned invalid data")
         else:
             annotate(result, SKIPPED, "ID lookup requires TELEGRAM_BOT_TOKEN - add to .env")
             result["hint"] = "Create a bot via @BotFather (free) and add the token to .env"
