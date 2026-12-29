@@ -15,3 +15,10 @@ export function formatWatchlistChange(rawFingerprintPath: string): string {
 
   return value ? `${label}: ${value}` : label;
 }
+
+export function encodeWatchlistCsvRow(fields: ReadonlyArray<string | number>): string {
+  return fields.map(field => {
+    const text = String(field);
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  }).join(',');
+}
