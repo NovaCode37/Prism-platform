@@ -91,8 +91,13 @@ class WhoisLookup:
                 result["updated_date"] = ud.isoformat() if hasattr(ud, 'isoformat') else str(ud)
 
             if w.name_servers:
-                ns = w.name_servers if isinstance(w.name_servers, list) else [w.name_servers]
-                result["name_servers"] = [str(n).lower() for n in ns if n]
+                servers = w.name_servers if isinstance(w.name_servers, (list, tuple)) else [w.name_servers]
+                for entry in servers:
+                    # DENIC may append IPv4 and IPv6 glue addresses on the same line.
+                    fields = str(entry or "").split(maxsplit=1)
+                    host = fields[0].rstrip(".").lower() if fields else ""
+                    if host and host not in result["name_servers"]:
+                        result["name_servers"].append(host)
 
             if w.status:
                 status = w.status if isinstance(w.status, list) else [w.status]
