@@ -258,6 +258,8 @@
     "log": "Registro de progresso"
   },
   "results": {
+    "partialResults": "Alguns módulos não conseguiram obter dados",
+    "noAssessment": "Dados insuficientes para uma avaliação",
     "htmlReport": "Relatório HTML",
     "pdfReport": "Relatório PDF",
     "jsonReport": "Baixar JSON",

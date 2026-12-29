@@ -63,12 +63,11 @@ and how to extend it with new modules.
    - `module_start` → frontend marks module `running`
    - `module_done` → frontend marks `ok` / `error` and updates progress bar
    - `scan_complete` → final results saved to disk
-4. **WS `/ws/{scan_id}`** — frontend subscribes for real-time progress
+4. **WS `/ws/{scan_id}`** — each viewer replays the saved progress and follows new events independently. An idle connection receives a heartbeat every 20 seconds. On disconnect the dashboard reads the stored scan every 2.5 seconds until it finishes or polling times out.
 5. Module results are cached in `module_cache/` (TTL 24h) for Shodan, HLR, VirusTotal, AbuseIPDB, GeoIP. Expired files are removed at startup and every hour
 6. After all modules finish, `opsec_score.score_from_results()` aggregates findings
 7. `graph_builder.build_graph()` creates the visualization graph
-8. `report_generator.generate_html_report()` writes a self-contained HTML file
-9. PDF endpoint (`/api/scan/{id}/report/pdf`) renders the same HTML via xhtml2pdf
+8. The HTML and PDF endpoints render reports on demand in a temporary directory. Each download removes its files before sending the response. CLI exports remain where the user saved them.
 
 ### Real-time progress
 

@@ -32,6 +32,21 @@ function results(message: OpsecFinding['message']) {
 }
 
 describe('result error boundaries', () => {
+  it('keeps incomplete provider results distinct from a clean assessment', () => {
+    const scan = scanWithMessage('fixture');
+    render(
+      <I18nProvider>
+        <ScanResults scan={{ ...scan, results: {
+          opsec: { ...scan.results.opsec, score: null, risk_level: 'NOT_ASSESSED', all_findings: [] },
+          blackbird: { status: 'error', error: 'Provider unavailable' },
+        } }} onHome={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('Provider unavailable')).toBeTruthy();
+    expect(screen.getByText('Insufficient data for an assessment')).toBeTruthy();
+    expect(screen.queryByText('No security findings')).toBeNull();
+  });
+
   it('renders healthy findings without requesting a backend', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'));
     render(results('Offline fixture finding'));

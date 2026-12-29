@@ -6,10 +6,8 @@ export default defineConfig([
 
   {
     rules: {
-      // The React Compiler rules find 11 real problems across nine files.
-      // Tracked in #411; warnings until that list is empty, then back to error.
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/purity": "warn",
+      "react-hooks/set-state-in-effect": "error",
+      "react-hooks/purity": "error",
     },
   },
 

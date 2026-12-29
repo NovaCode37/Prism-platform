@@ -258,6 +258,8 @@
     "log": "Fortschrittsprotokoll"
   },
   "results": {
+    "partialResults": "Einige Module konnten keine Daten liefern",
+    "noAssessment": "Zu wenige Daten für eine Bewertung",
     "htmlReport": "HTML-Bericht",
     "pdfReport": "PDF-Bericht",
     "jsonReport": "JSON herunterladen",

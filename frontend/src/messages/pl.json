@@ -304,6 +304,8 @@
     "log": "Log Postępu"
   },
   "results": {
+    "partialResults": "Niektóre moduły nie zwróciły danych",
+    "noAssessment": "Za mało danych do oceny",
     "htmlReport": "Raport HTML",
     "pdfReport": "Raport PDF",
     "jsonReport": "Pobierz JSON",

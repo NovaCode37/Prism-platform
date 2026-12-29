@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Play, Loader2, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trash2, History, GitCompare, X } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import { listScans, clearScans, type ScanListItem } from '@/lib/api';
+import { normalizeScanTarget } from '@/lib/scan-target';
 import type { ScanType } from '@/lib/types';
 
 const TYPE_COLOR: Record<ScanType, string> = {
@@ -62,21 +63,26 @@ interface Props {
 
 function useRecentScans() {
   const KEY = 'prism_recent_scans';
-  const [recents, setRecents] = useState<RecentScan[]>([]);
-
-  useEffect(() => {
-    try { setRecents(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch {}
-  }, []);
+  const [recents, setRecents] = useState<RecentScan[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (Array.isArray(saved)) {
+        return saved.filter(item => typeof item?.target === 'string' && SCAN_TYPES.includes(item.type)).slice(0, 6);
+      }
+    } catch {}
+    return [];
+  });
 
   const add = (target: string, type: ScanType) => {
-    setRecents(prev => {
-      const next = [{ target, type, ts: Date.now() }, ...prev.filter(r => r.target !== target)].slice(0, 6);
-      localStorage.setItem(KEY, JSON.stringify(next));
-      return next;
-    });
+    const next = [{ target, type, ts: Date.now() }, ...recents.filter(r => r.target !== target)].slice(0, 6);
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+    setRecents(next);
   };
 
-  const clear = () => { localStorage.removeItem(KEY); setRecents([]); };
+  const clear = () => {
+    try { localStorage.removeItem(KEY); } catch {}
+    setRecents([]);
+  };
 
   return { recents, add, clear };
 }
@@ -174,9 +180,10 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (target.trim() && !isRunning) {
-      addRecent(target.trim(), scanType);
-      onScan(target.trim(), scanType, modules);
+    const normalized = normalizeScanTarget(target, scanType);
+    if (normalized && !isRunning && !isStarting && modules.length) {
+      addRecent(normalized, scanType);
+      onScan(normalized, scanType, modules);
     }
   };
 
@@ -274,7 +281,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
         <button
           type="submit"
-          disabled={!target.trim() || isRunning || isStarting || modules.length === 0}
+          disabled={!normalizeScanTarget(target, scanType) || isRunning || isStarting || modules.length === 0}
           className="btn-primary mt-1"
         >
           {(isRunning || isStarting) ? <Loader2 size={13} className="spin" /> : <Play size={13} />}

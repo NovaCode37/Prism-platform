@@ -102,9 +102,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT }} />
       </head>
       <body className="min-h-screen bg-bg text-text-1 antialiased prism-ready">
-        <I18nProvider>
-          <LoadingWrapper>{children}</LoadingWrapper>
-        </I18nProvider>
+        <LoadingWrapper>
+          <I18nProvider>{children}</I18nProvider>
+        </LoadingWrapper>
       </body>
     </html>
   );

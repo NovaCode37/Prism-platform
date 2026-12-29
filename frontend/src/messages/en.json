@@ -258,6 +258,8 @@
     "log": "Progress Log"
   },
   "results": {
+    "partialResults": "Some modules could not return data",
+    "noAssessment": "Insufficient data for an assessment",
     "htmlReport": "HTML Report",
     "pdfReport": "PDF Report",
     "jsonReport": "Download JSON",

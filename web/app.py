@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 import threading
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -31,6 +32,7 @@ from config import PRISM_VERSION, USER_AGENT
 from modules.graph_builder import build_graph
 from modules.diagnostics import clean_diagnostics, safe_reason
 from modules import get_proxies
+from modules.targets import detect_type as _detect_type, prepare_target
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
 from modules.report_generator import generate_html_report, generate_pdf_report
@@ -142,7 +144,6 @@ app.add_middleware(
 )
 
 _scans: Dict[str, Dict] = {}
-_queues: Dict[str, asyncio.Queue] = {}
 MAX_STORED_SCANS = int(os.getenv("MAX_STORED_SCANS") or "200")
 
 _SCANS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scan_data")
@@ -248,24 +249,40 @@ async def _cache_purge_loop() -> None:
         await asyncio.sleep(_CACHE_PURGE_INTERVAL)
 
 def _scan_path(scan_id: str) -> str:
-    return os.path.join(_SCANS_DIR, f"{scan_id}.json")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+        raise ValueError("Invalid scan ID")
+    return os.path.join(_SCANS_DIR, os.path.basename(f"{scan_id}.json"))
 
 def _save_scan(scan_id: str, data: Dict) -> None:
     safe = {k: v for k, v in data.items() if k != "results" or v is not None}
+    pending = None
     try:
-        with open(_scan_path(scan_id), "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile(mode="w", dir=_SCANS_DIR, delete=False, encoding="utf-8") as f:
+            pending = f.name
             json.dump(safe, f, default=str)
-    except Exception:
-        pass
+        os.replace(pending, _scan_path(scan_id))
+    except (OSError, ValueError, TypeError):
+        logger.warning("Could not save scan progress")
+        if pending:
+            try:
+                os.remove(pending)
+            except OSError:
+                pass
 
 def _load_scan(scan_id: str) -> Optional[Dict]:
+    if not isinstance(scan_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+        return None
     if scan_id in _scans:
         return _scans[scan_id]
     p = _scan_path(scan_id)
     if os.path.exists(p):
         try:
             with open(p, "r", encoding="utf-8") as f:
-                return clean_diagnostics(json.load(f))
+                stored = json.load(f)
+                if isinstance(stored, dict):
+                    if stored.get("status") == "running":
+                        stored.update(status="error", error="Scan interrupted before completion")
+                    return clean_diagnostics(stored)
         except Exception:
             pass
     return None
@@ -280,6 +297,10 @@ def _list_scans_from_disk(principal: Optional[str] = None) -> List[Dict]:
                 with open(os.path.join(_SCANS_DIR, fname), "r", encoding="utf-8") as f:
                     s = json.load(f)
             except Exception:
+                continue
+            if not isinstance(s, dict) or not isinstance(s.get("scan_id"), str):
+                continue
+            if s.get("started_at") is not None and not isinstance(s["started_at"], str):
                 continue
             if principal is not None:
                 if (s.get("owner") or ANONYMOUS_PRINCIPAL) != principal:
@@ -303,7 +324,6 @@ def _evict_old_scans() -> None:
     to_remove = len(_scans) - MAX_STORED_SCANS
     for k, _ in completed[:to_remove]:
         _scans.pop(k, None)
-        _queues.pop(k, None)
 
 class ScanRequest(BaseModel):
     target: str
@@ -467,30 +487,16 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
     except Exception:
         pass
 
-def _is_ipv6(target: str) -> bool:
-    import ipaddress
+def _validated_target(target: str, scan_type: str) -> tuple[str, str]:
+    raw = validate_target(target)
     try:
-        return ipaddress.ip_address(target).version == 6
-    except ValueError:
-        return False
+        normalized, kind = prepare_target(raw, scan_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    validate_target(normalized)
+    validate_public_target(normalized, kind)
+    return normalized, kind
 
-def _detect_type(target: str) -> str:
-    if "@" in target:
-        return "email"
-    if _is_ipv6(target):
-        return "ip"
-    parts = target.replace("+", "").replace("-", "").replace(" ", "")
-    if parts.isdigit():
-        return "phone"
-    t = target.lstrip("@")
-    if t.startswith("t.me/") or t.startswith("telegram.me/"):
-        return "telegram"
-    if "." in target:
-        segs = target.split(".")
-        if len(segs) == 4 and all(s.isdigit() for s in segs):
-            return "ip"
-        return "domain"
-    return "username"
 
 async def _push(scan_id: str, msg: Dict) -> None:
     scan = _scans.get(scan_id)
@@ -499,9 +505,6 @@ async def _push(scan_id: str, msg: Dict) -> None:
             scan["progress"] = []
         scan["progress"].append(msg)
         _save_scan(scan_id, scan)
-    q = _queues.get(scan_id)
-    if q:
-        await q.put(msg)
 
 _CACHED_MODULES = {"shodan", "hlr", "virustotal", "abuseipdb", "geoip"}
 
@@ -753,9 +756,6 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         graph = build_graph(target, scan_type, results)
         results["graph"] = graph
 
-        report_path = generate_html_report(target, scan_type, results, opsec)
-        results["report_path"] = report_path
-
         _scans[scan_id].update(
             {
                 "status": "completed",
@@ -807,9 +807,7 @@ async def usage(request: Request):
 @limiter.limit("20/minute")
 async def create_watchlist_entry(request: Request, req: WatchlistRequest):
     from web import watchlist
-    target = validate_target(req.target)
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
+    target, scan_type = _validated_target(req.target, req.scan_type)
     webhook_url = None
     if req.webhook_url:
         try:
@@ -890,7 +888,7 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
 @app.post("/api/scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def start_scan(request: Request, req: ScanRequest):
-    target = validate_target(req.target)
+    target, scan_type = _validated_target(req.target, req.scan_type)
 
     webhook_url = None
     if req.webhook_url:
@@ -898,9 +896,6 @@ async def start_scan(request: Request, req: ScanRequest):
             webhook_url = _validate_webhook_url(req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
 
     principal = get_principal(request)
     check_scan_quota(principal)
@@ -922,7 +917,6 @@ async def start_scan(request: Request, req: ScanRequest):
         "force_refresh": req.force_refresh,
     }
     _save_scan(scan_id, _scans[scan_id])
-    _queues[scan_id] = asyncio.Queue()
 
     def _run_in_thread():
         loop = asyncio.new_event_loop()
@@ -1113,53 +1107,49 @@ def _normalize_lang(raw: Optional[str]) -> str:
     key = raw.lower().split("-")[0].strip()
     return key if key in SUPPORTED_LANGS else "en"
 
+def _render_download(scan: Dict, lang: str, extension: str) -> Response:
+    results = scan["results"]
+    generate = generate_pdf_report if extension == "pdf" else generate_html_report
+    safe_target = re.sub(r"[^a-zA-Z0-9._-]", "_", scan["target"])[:80]
+    filename = f"report_{safe_target}_{datetime.now():%Y%m%d_%H%M%S}.{extension}"
+    with tempfile.TemporaryDirectory(prefix="prism-report-") as directory:
+        path = Path(directory) / filename
+        generate(
+            scan["target"], scan["scan_type"], results, results.get("opsec_score"),
+            output_path=str(path), lang=_normalize_lang(lang),
+        )
+        content = path.read_bytes()
+    return Response(
+        content=content,
+        media_type="application/pdf" if extension == "pdf" else "text/html",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+async def _download_report(request: Request, scan_id: str, lang: str, extension: str) -> Response:
+    validate_scan_id(scan_id)
+    scan = _load_scan(str(uuid.UUID(scan_id)))
+    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
+        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
+    try:
+        return await asyncio.to_thread(_render_download, scan, lang, extension)
+    except ImportError as exc:
+        return _server_error(exc, f"{extension} generation", status_code=501)
+    except Exception as exc:
+        return _server_error(exc, f"{extension} generation")
+
+
 @app.get("/api/scan/{scan_id}/report", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def download_report(request: Request, scan_id: str, lang: str = "en"):
-    validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
-    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
-        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    report_path = await loop.run_in_executor(
-        None,
-        lambda: generate_html_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-    )
-    scan["results"]["report_path"] = report_path
-    return FileResponse(
-        report_path,
-        media_type="text/html",
-        filename=os.path.basename(report_path),
-    )
+    return await _download_report(request, scan_id, lang, "html")
+
 
 @app.get("/api/scan/{scan_id}/report/pdf", dependencies=[Depends(require_api_key)])
 @limiter.limit("5/minute")
 async def download_report_pdf(request: Request, scan_id: str, lang: str = "en"):
-    validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
-    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
-        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    try:
-        pdf_path = await loop.run_in_executor(
-            None,
-            lambda: generate_pdf_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-        )
-    except ImportError as e:
-        return _server_error(e, "PDF generation (ImportError)", status_code=501)
-    except Exception as e:
-        return _server_error(e, "PDF generation")
-    return FileResponse(
-        pdf_path,
-        media_type="application/pdf",
-        filename=os.path.basename(pdf_path),
-    )
+    return await _download_report(request, scan_id, lang, "pdf")
+
 
 @app.post("/api/url-scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
@@ -1513,8 +1503,8 @@ async def list_scans(request: Request):
 async def clear_scans(request: Request):
     principal = get_principal(request)
 
-    def _purge() -> int:
-        deleted = 0
+    def _purge() -> List[str]:
+        deleted = []
         for fname in os.listdir(_SCANS_DIR):
             if not fname.endswith(".json"):
                 continue
@@ -1527,12 +1517,15 @@ async def clear_scans(request: Request):
             except Exception:
                 continue
 
-            if (scan.get("owner") or ANONYMOUS_PRINCIPAL) != principal:
+            if not isinstance(scan, dict) or not _scan_visible_to(scan, principal):
+                continue
+            scan_id = fname[:-5]
+            if scan.get("scan_id") != scan_id or _scans.get(scan_id, {}).get("status") == "running":
                 continue
 
             try:
                 os.remove(path)
-                deleted += 1
+                deleted.append(scan_id)
             except Exception:
                 pass
 
@@ -1541,7 +1534,11 @@ async def clear_scans(request: Request):
     try:
         loop = asyncio.get_running_loop()
         deleted = await loop.run_in_executor(None, _purge)
-        return {"deleted": deleted}
+        for scan_id in deleted:
+            resident = _scans.get(scan_id)
+            if resident and _scan_visible_to(resident, principal):
+                _scans.pop(scan_id, None)
+        return {"deleted": len(deleted)}
 
     except Exception as e:
         return _server_error(e, "clear scans")
@@ -1566,24 +1563,34 @@ async def websocket_endpoint(websocket: WebSocket, scan_id: str):
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    q = _queues.get(scan_id)
-    if not q:
+    if not scan:
         await websocket.send_json({"type": "error", "error": "Unknown scan ID"})
         await websocket.close()
         return
 
     try:
+        # A worker thread appends to progress. Give each viewer a separate
+        # cursor so reconnecting or opening another tab cannot consume events.
+        cursor = 0
+        last_sent = time.monotonic()
         while True:
-            msg = await asyncio.wait_for(q.get(), timeout=120)
-            await websocket.send_json(msg)
-            if msg.get("type") == "_done":
+            status = scan.get("status")
+            for msg in scan.get("progress", [])[cursor:]:
+                await websocket.send_json(msg)
+                cursor += 1
+                last_sent = time.monotonic()
+                if msg.get("type") == "_done":
+                    return
+            if status in ("completed", "error", "failed"):
+                await websocket.send_json({"type": "_done"})
                 break
-    except asyncio.TimeoutError:
-        await websocket.send_json({"type": "error", "error": "Scan timed out"})
+            if time.monotonic() - last_sent >= 20:
+                await websocket.send_json({"type": "heartbeat"})
+                last_sent = time.monotonic()
+            await asyncio.sleep(0.25)
     except WebSocketDisconnect:
         pass
     finally:
-        _queues.pop(scan_id, None)
         try:
             await websocket.close()
         except Exception:

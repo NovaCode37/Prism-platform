@@ -71,7 +71,20 @@ export function WatchlistView({ onBack }: { onBack: () => void }) {
     }
   }, [t]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    listWatchlists().then(({ watchlists }) => {
+      if (active) {
+        setItems(watchlists);
+        setError(null);
+      }
+    }).catch((e: unknown) => {
+      if (active) setError(e instanceof Error ? e.message : t('watchlist.failedToLoad'));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [t]);
 
   useEffect(() => {
     const id = setInterval(() => setTick(n => n + 1), 60000);

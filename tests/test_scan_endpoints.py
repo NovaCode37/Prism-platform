@@ -150,6 +150,55 @@ def _headers(key: str) -> dict:
     return {"X-API-Key": key}
 
 
+def test_clear_history_removes_only_owned_finished_scans(monkeypatch, tmp_path):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
+    client = TestClient(module.app)
+    mine, other, running = [_seed_finished_scan(module, key) for key in (KEY_A, KEY_B, KEY_A)]
+    module._scans[running]["status"] = "running"
+    for scan_id in (mine, other, running):
+        module._save_scan(scan_id, module._scans[scan_id])
+    (tmp_path / "unrelated.json").write_text("[]", encoding="utf-8")
+    assert len(client.get("/api/scans", headers=_headers(KEY_A)).json()) == 2
+    response = client.delete("/api/scans", headers=_headers(KEY_A))
+    assert response.json() == {"deleted": 1}
+    assert client.get(f"/api/scan/{mine}", headers=_headers(KEY_A)).status_code == 404
+    assert (tmp_path / "unrelated.json").exists()
+    assert set(module._scans) == {other, running}
+    assert module._load_scan(other)["status"] == "completed"
+
+
+def test_websocket_replays_progress_after_reconnecting(monkeypatch, tmp_path):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
+    client = TestClient(module.app)
+    scan_id = _seed_finished_scan(module, KEY_A)
+    scan = module._scans[scan_id]
+    scan.update(status="running", progress=[{"type": "module_start", "module": "fixture"}])
+    url = f"/ws/{scan_id}?api_key={KEY_A}"
+    with client.websocket_connect(url) as first, client.websocket_connect(url) as second:
+        assert first.receive_json() == second.receive_json() == scan["progress"][0]
+        scan["progress"].extend([{"type": "scan_error", "error": "fixture"}, {"type": "_done"}])
+        scan["status"] = "error"
+        for socket in (first, second):
+            assert socket.receive_json()["type"] == "scan_error"
+            assert socket.receive_json()["type"] == "_done"
+    with client.websocket_connect(url) as reconnected:
+        assert [reconnected.receive_json() for _ in range(3)] == scan["progress"]
+
+
+def test_unfinished_scan_from_previous_process_is_interrupted(monkeypatch, tmp_path):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_SCANS_DIR", str(tmp_path))
+    scan_id = _seed_finished_scan(module, KEY_A)
+    stored = module._scans.pop(scan_id)
+    stored.update(status="running", results=None)
+    module._save_scan(scan_id, stored)
+    scan = module._load_scan(scan_id)
+    assert scan["status"] == "error"
+    assert "interrupted" in scan["error"]
+
+
 # ---------------------------------------------------------------------------
 # /api/scan/{scan_id}
 # ---------------------------------------------------------------------------

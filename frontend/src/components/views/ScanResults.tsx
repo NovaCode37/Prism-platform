@@ -829,6 +829,14 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
+  const unavailable = Object.entries(r).flatMap(([name, value]) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const data = value as ModuleStatusFields & { error?: string };
+    const status = modStatus(data);
+    if (status === 'ok' || status === 'skipped') return [];
+    const reason = data.status_reason || data.error;
+    return [{ name, status, reason: typeof reason === 'string' ? reason : STATUS_BADGE[status].hint }];
+  });
 
   const skippedIpProviders = [
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
@@ -1004,6 +1012,22 @@ export function ScanResults({ scan, onHome }: Props) {
         >
         {tab === 'findings' && (
           <div>
+            {unavailable.length > 0 && (
+              <section role="status" className="card mb-4 p-4 text-sm">
+                <h3 className="flex items-center gap-2 font-semibold text-yellow">
+                  <AlertTriangle size={15} />{i18n('results.partialResults')}
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {unavailable.map(({ name, status, reason }) => (
+                    <li key={name} className="flex flex-wrap items-center gap-2 break-words">
+                      <ModuleStatusBadge status={status} />
+                      <strong>{name}</strong>
+                      <span className="text-text-2">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {opsec?.all_findings?.length ? (
               <Card
                 title={i18n('results.findings.title')}
@@ -1025,9 +1049,11 @@ export function ScanResults({ scan, onHome }: Props) {
               >
                 {opsec.all_findings.map((f, i) => <FindingRow key={i} f={f} />)}
               </Card>
-            ) : (
+            ) : opsec?.risk_level === 'NOT_ASSESSED' ? (
+              <div className="card p-6 text-center text-text-2 text-sm">{i18n('results.noAssessment')}</div>
+            ) : unavailable.length === 0 ? (
               <div className="card p-6 text-center text-text-3 text-sm">{i18n('results.common.noSecurityFindings')}</div>
-            )}
+            ) : null}
           </div>
         )}
 

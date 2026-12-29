@@ -125,6 +125,8 @@
   },
   "progress": { "modulesLabel": "módulos", "initializing": "Inicializando escaneo…", "running": "Ejecutando…", "log": "Registro de progreso" },
   "results": {
+    "partialResults": "Algunos módulos no pudieron obtener datos",
+    "noAssessment": "No hay suficientes datos para una evaluación",
     "htmlReport": "Informe HTML", "pdfReport": "Informe PDF", "jsonReport": "Descargar JSON",
     "csvReport": "Descargar CSV", "mdReport": "Descargar Markdown", "copyCurl": "Copiar como cURL", "scanAnother": "Escanear otro",
     "github": { "repositoriesScanned": "Repositorios analizados", "notChecked": "no comprobado", "commitEmailsNotChecked": "Los correos de commits no se comprobaron",

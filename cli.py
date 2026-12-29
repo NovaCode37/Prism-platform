@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import ipaddress
 import json
 import os
 import shutil
@@ -16,6 +15,7 @@ if _PROJECT_ROOT not in sys.path:
 
 import config
 from config import PRISM_VERSION
+from modules.targets import detect_type, normalize_target, prepare_target
 
 __version__ = PRISM_VERSION
 
@@ -137,49 +137,12 @@ def describe_modules(scan_type: Optional[str] = None) -> Dict[str, List[Dict[str
     return out
 
 
-def normalize_target(target: str) -> str:
-    normalized = target.strip()
-    if normalized.lower().startswith("mailto:"):
-        normalized = normalized[7:].strip()
-        q_pos = normalized.find("?")
-        if q_pos != -1:
-            normalized = normalized[:q_pos].strip()
-    scheme_sep = normalized.find("://")
-    if scheme_sep != -1 and normalized[:scheme_sep].lower() in {"http", "https"}:
-        normalized = normalized[scheme_sep + 3:]
-    normalized = normalized.rstrip("/")
-
-    if "@" in normalized and not normalized.startswith("@"):
-        return normalized.lower()
-    if "." in normalized and not any(ch.isspace() for ch in normalized):
-        return normalized.lower()
-    return normalized
-
-
-def _is_ipv6(target: str) -> bool:
+def _parse_target(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[str, str]:
     try:
-        return ipaddress.ip_address(target).version == 6
-    except ValueError:
-        return False
+        return prepare_target(args.target, args.scan_type or "auto")
+    except ValueError as exc:
+        parser.error(str(exc))
 
-
-def detect_type(target: str) -> str:
-    if "@" in target and not target.startswith("@"):
-        return "email"
-    if _is_ipv6(target):
-        return "ip"
-    stripped = target.replace("+", "").replace("-", "").replace(" ", "")
-    if stripped.isdigit():
-        return "phone"
-    t = target.lstrip("@")
-    if t.startswith("t.me/") or t.startswith("telegram.me/"):
-        return "telegram"
-    if "." in target:
-        segs = target.split(".")
-        if len(segs) == 4 and all(s.isdigit() for s in segs):
-            return "ip"
-        return "domain"
-    return "username"
 
 
 async def run_scan(
@@ -637,8 +600,7 @@ def run_watchlist(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         return 0
 
     if command == "add":
-        target = normalize_target(args.target)
-        scan_type = args.scan_type or detect_type(target)
+        target, scan_type = _parse_target(args, parser)
         modules = [m.strip() for m in args.modules.split(",") if m.strip()] if args.modules else None
         interval = max(1.0, min(float(args.interval), 24 * 30))
         entry = wl.create_watchlist(wl.ANONYMOUS, target, scan_type, modules, interval, args.webhook)
@@ -683,8 +645,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         sys.exit(run_watchlist(args, parser))
 
     if args.command == "scan":
-        target = normalize_target(args.target)
-        scan_type = args.scan_type or detect_type(target)
+        target, scan_type = _parse_target(args, parser)
         modules = [m.strip() for m in args.modules.split(",") if m.strip()] if args.modules else None
 
         if modules:

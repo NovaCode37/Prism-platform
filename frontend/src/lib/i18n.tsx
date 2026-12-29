@@ -33,31 +33,18 @@ interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>('en');
-
-  useEffect(() => {
+  const [locale, setLocaleState] = useState<Locale>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY) as Locale | null;
-      if (stored && SUPPORTED_LOCALES.includes(stored)) {
-        setLocaleState(stored);
-        document.documentElement.lang = stored;
-        return;
-      }
-      const lang = (typeof navigator !== 'undefined' ? navigator.language?.toLowerCase() : '') || '';
-      let detected: Locale = 'en';
-      if (lang.startsWith('ru')) detected = 'ru';
-      else if (lang.startsWith('de')) detected = 'de';
-      else if (lang.startsWith('fr')) detected = 'fr';
-      else if (lang.startsWith('es')) detected = 'es';
-      else if (lang.startsWith('it')) detected = 'it';
-      else if (lang.startsWith('pt')) detected = 'pt';
-      else if (lang.startsWith('pl')) detected = 'pl';
-      else if (lang.startsWith('zh')) detected = 'zh';
-      else if (lang.startsWith('tr')) detected = 'tr';
-      setLocaleState(detected);
-      document.documentElement.lang = detected;
+      if (stored && SUPPORTED_LOCALES.includes(stored)) return stored;
     } catch {}
-  }, []);
+    const lang = typeof navigator === 'undefined' ? '' : navigator.language?.toLowerCase().split('-')[0];
+    return SUPPORTED_LOCALES.find(option => option === lang) ?? 'en';
+  });
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const setLocale = useCallback((l: Locale) => {
     setLocaleState(l);

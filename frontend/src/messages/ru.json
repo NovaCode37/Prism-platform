@@ -258,6 +258,8 @@
     "log": "Журнал выполнения"
   },
   "results": {
+    "partialResults": "Часть модулей не вернула данные",
+    "noAssessment": "Недостаточно данных для оценки",
     "htmlReport": "HTML-отчёт",
     "pdfReport": "PDF-отчёт",
     "jsonReport": "Скачать JSON",

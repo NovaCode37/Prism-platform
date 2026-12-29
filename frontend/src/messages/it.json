@@ -258,6 +258,8 @@
     "log": "Registro avanzamento"
   },
   "results": {
+    "partialResults": "Alcuni moduli non hanno restituito dati",
+    "noAssessment": "Dati insufficienti per una valutazione",
     "htmlReport": "Report HTML",
     "pdfReport": "Report PDF",
     "jsonReport": "Scarica JSON",

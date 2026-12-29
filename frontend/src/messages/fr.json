@@ -136,6 +136,8 @@
     "log": "Journal de progression"
   },
   "results": {
+    "partialResults": "Certains modules n’ont pas pu renvoyer de données",
+    "noAssessment": "Données insuffisantes pour une évaluation",
     "htmlReport": "Rapport HTML",
     "pdfReport": "Rapport PDF",
     "jsonReport": "Télécharger JSON",

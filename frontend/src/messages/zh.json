@@ -258,6 +258,8 @@
     "log": "进度日志"
   },
   "results": {
+    "partialResults": "部分模块未能返回数据",
+    "noAssessment": "数据不足，无法评估",
     "htmlReport": "HTML 报告",
     "pdfReport": "PDF 报告",
     "jsonReport": "下载 JSON",

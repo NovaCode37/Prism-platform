@@ -258,6 +258,8 @@
     "log": "İlerleme Günlüğü"
   },
   "results": {
+    "partialResults": "Bazı modüller veri döndüremedi",
+    "noAssessment": "Değerlendirme için yeterli veri yok",
     "htmlReport": "HTML Rapor",
     "pdfReport": "PDF Rapor",
     "jsonReport": "JSON İndir",

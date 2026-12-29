@@ -37,7 +37,7 @@ function useDateTime() {
 
 export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onShortcuts }: Props) {
   const { date, time } = useDateTime();
-  const { theme, toggleTheme, mounted } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { locale, setLocale, t } = useTranslations();
 
   return (
@@ -135,7 +135,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme (Alt+T)`}
           aria-label={t('topbar.toggleTheme')}
         >
-          {mounted ? (theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />) : <Sun size={15} />}
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
         <a
           href="https://addons.mozilla.org/en-US/firefox/addon/prism-osint/"
