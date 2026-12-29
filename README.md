@@ -594,7 +594,7 @@ PRISM is built by one person, with AI assistance as part of the workflow. Everyt
 PRISM stands on the shoulders of excellent open-source projects and public data sources.
 
 **Tools & techniques**
-- [Maigret](https://github.com/soxoj/maigret): username search across thousands of sites (run as a subprocess; included in requirements.txt, not in the Docker image, where the module reports itself as skipped)
+- [Maigret](https://github.com/soxoj/maigret) provides optional username search across thousands of sites. The Python requirements include it. The standard Docker image omits it, so the dashboard shows it as unavailable and leaves it out of automatic selections. Explicit API requests still report it as skipped when absent.
 - Username heuristics inspired by [Sherlock](https://github.com/sherlock-project/sherlock) and [Blackbird](https://github.com/p1ngul1n0/blackbird)
 
 **Data sources & APIs**

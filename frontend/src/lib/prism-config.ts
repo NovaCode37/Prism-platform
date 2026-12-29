@@ -3,6 +3,7 @@ export type PrismRuntimeConfig = {
   apiKey?: string;
   basePath?: string;
   demoMode?: boolean;
+  unavailableModules?: string[];
 };
 
 declare global {
@@ -18,6 +19,11 @@ function hasOwnConfigValue(config: PrismRuntimeConfig, key: keyof PrismRuntimeCo
 export function readPrismRuntimeConfig(): PrismRuntimeConfig {
   if (typeof window === 'undefined') return {};
   return window.__PRISM_CONFIG__ || {};
+}
+
+export function isModuleUnavailable(id: string): boolean {
+  const { unavailableModules } = readPrismRuntimeConfig();
+  return Array.isArray(unavailableModules) && unavailableModules.includes(id);
 }
 
 export function getPrismApiUrl(

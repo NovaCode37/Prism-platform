@@ -120,6 +120,14 @@ def test_serves_next_index_with_runtime_config(monkeypatch, tmp_path):
     assert 'window.__PRISM_CONFIG__={"apiUrl":"https://api.example.com","apiKey":"public-browser-key","basePath":"/prism","demoMode":false}' in text
 
 
+def test_runtime_flags_missing_binary_without_running_it(monkeypatch):
+    app_mod = _load_app(monkeypatch)
+    monkeypatch.setattr(app_mod, "has_maigret_binary", lambda: False)
+    assert '"unavailableModules":["maigret"]' in app_mod._frontend_config_script()
+    monkeypatch.setattr(app_mod, "has_maigret_binary", lambda: True)
+    assert "unavailableModules" not in app_mod._frontend_config_script()
+
+
 def test_serves_next_static_asset(monkeypatch, tmp_path):
     frontend_dir = tmp_path / "out"
     asset_dir = frontend_dir / "_next" / "static"

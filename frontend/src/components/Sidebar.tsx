@@ -4,6 +4,7 @@ import { Play, Loader2, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trash2, Hi
 import { useTranslations } from '@/lib/i18n';
 import { listScans, clearScans, type ScanListItem } from '@/lib/api';
 import { normalizeScanTarget } from '@/lib/scan-target';
+import { isModuleUnavailable } from '@/lib/prism-config';
 import type { ScanType } from '@/lib/types';
 
 const TYPE_COLOR: Record<ScanType, string> = {
@@ -25,6 +26,10 @@ export const MODULE_MAP: Record<ScanType, string[]> = {
   phone:    ['hlr'],
   username: ['blackbird', 'maigret', 'github', 'hudsonrock'],
 };
+
+export function availableModules(type: ScanType): string[] {
+  return MODULE_MAP[type].filter(id => !(type === 'domain' && id === 'censys') && !isModuleUnavailable(id));
+}
 
 const MODULE_DESCRIPTIONS: Record<string, string> = {
   whois: 'Look up domain registration and ownership details',
@@ -91,7 +96,8 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   const { t } = useTranslations();
   const [target, setTarget] = useState('');
   const [scanType, setScanType] = useState<ScanType>('domain');
-  const [modules, setModules] = useState<string[]>(MODULE_MAP.domain);
+  const [modules, setModules] = useState<string[]>(() => availableModules('domain'));
+  const available = availableModules(scanType);
   const [showModules, setShowModules] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const [tipVisible, setTipVisible] = useState(true);
@@ -184,7 +190,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleTypeChange = (type: ScanType) => {
     setScanType(type);
-    setModules(MODULE_MAP[type]);
+    setModules(availableModules(type));
   };
 
   const toggleModule = (id: string) => {
@@ -267,13 +273,23 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
           onClick={() => setShowModules(v => !v)}
           className="flex items-center justify-between text-[10px] font-semibold text-text-3 uppercase tracking-wider hover:text-text-2 transition-colors"
         >
-          {t('sidebar.modulesTitle')} ({modules.length}/{MODULE_MAP[scanType].length})
+          {t('sidebar.modulesTitle')} ({modules.length}/{available.length})
           {showModules ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
 
         {showModules && (
           <div className="flex flex-wrap gap-1.5 animate-fade-in">
-            {MODULE_MAP[scanType].map(moduleId => (
+            {MODULE_MAP[scanType].map(moduleId => !available.includes(moduleId) ? (
+              <button
+                key={moduleId}
+                type="button"
+                disabled
+                aria-pressed={false}
+                className="text-[10px] px-2 py-1 rounded font-medium bg-surface-3 text-text-3 border border-dashed border-border-1 cursor-not-allowed"
+              >
+                {t(`sidebar.modules.${moduleId}`)} · {t('sidebar.moduleUnavailable')}
+              </button>
+            ) : (
               <button
                 key={moduleId}
                 type="button"

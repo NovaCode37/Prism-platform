@@ -31,6 +31,7 @@ from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
 from modules.diagnostics import clean_diagnostics, safe_reason
+from modules.maigret_wrapper import has_maigret_binary
 from modules import get_proxies, get_with_retry
 from modules.proxy_fallback import post_completion
 from modules.targets import detect_type as _detect_type, prepare_target
@@ -662,7 +663,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                 from modules.onion_checker import OnionChecker
                 results["onion"] = await _run_module(scan_id, "onion", OnionChecker().check, target)
 
-            if want("censys"):
+            if want("censys") and (scan_type == "ip" or not all_modules):
                 from modules.censys_lookup import CensysLookup
                 cl = CensysLookup()
                 if scan_type == "domain":
@@ -734,7 +735,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         "name": ", ".join(owner.get("names", [])) or None,
                         "address": owner.get("city"),
                         "source": ", ".join(owner.get("sources", [])) or None,
-                    } if owner else None,
+                    } if owner and classify(owner) == OK else None,
                 }
 
         elif scan_type == "telegram":
@@ -759,7 +760,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         for r in bb.results
                     ]
 
-            if want("maigret"):
+            if want("maigret") and (not all_modules or has_maigret_binary()):
                 from modules.maigret_wrapper import MaigretWrapper
                 results["maigret"] = await _run_module(
                     scan_id, "maigret", MaigretWrapper().search, target
@@ -1666,6 +1667,9 @@ def _frontend_config_script() -> str:
         "basePath": _BASE_PATH,
         "demoMode": env_flag("PRISM_DEMO_MODE"),
     }
+    # A separately hosted API can have a different set of binaries.
+    if not config["apiUrl"] and not has_maigret_binary():
+        config["unavailableModules"] = ["maigret"]
     payload = json.dumps(config, separators=(",", ":")).replace("</", "<\\/")
     return f'<script id="prism-runtime-config">window.__PRISM_CONFIG__={payload};</script>'
 

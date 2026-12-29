@@ -563,7 +563,10 @@ export function ScanResults({ scan, onHome }: Props) {
       if (!done) throw new Error('Module refresh timed out');
       const src = done.results as unknown as Record<string, unknown>;
       if (!src || !keys.some(key => src[key] != null)) throw new Error('No result returned for this module');
-      const failed = keys.map(key => src[key] as ModuleStatusFields & { error?: string })
+      const partialPhone = module === 'hlr' && src.hlr && src.phone &&
+        modStatus(done.results.phone_owner) !== 'ok';
+      const failed = keys.filter(key => !(partialPhone && key === 'phone_owner'))
+        .map(key => src[key] as ModuleStatusFields & { error?: string })
         .find(data => data && modStatus(data) !== 'ok');
       if (failed) throw new Error(failed.status_reason || failed.error || 'Module refresh failed');
       setLocalResults(prev => {
@@ -571,7 +574,7 @@ export function ScanResults({ scan, onHome }: Props) {
         for (const k of keys) if (k in src) next[k] = src[k];
         return next as ScanResults;
       });
-      showToast('Module refreshed');
+      showToast(partialPhone ? i18n('results.partialResults') : 'Module refreshed');
     } catch (e) {
       if (!request.signal.aborted) showToast(e instanceof Error ? e.message : 'Module refresh failed');
     } finally {
@@ -847,6 +850,7 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
+  const ownerStatus = modStatus(r.phone_owner);
   const unavailable = Object.entries(r).flatMap(([name, value]) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
     const data = value as ModuleStatusFields & { error?: string };
@@ -1039,7 +1043,7 @@ export function ScanResults({ scan, onHome }: Props) {
                   {unavailable.map(({ name, status, reason }) => (
                     <li key={name} className="flex flex-wrap items-center gap-2 break-words">
                       <ModuleStatusBadge status={status} />
-                      <strong>{name}</strong>
+                      <strong>{name === 'phone_owner' ? i18n('results.phone.ownerName') : name}</strong>
                       <span className="text-text-2">{reason}</span>
                     </li>
                   ))}
@@ -1828,7 +1832,9 @@ export function ScanResults({ scan, onHome }: Props) {
                   <div>{r.phone.timezones.map(tz => <span key={tz} className="tag">{tz}</span>)}</div>
                 </div>
               )}
-              {r.phone.reverse && (
+              {ownerStatus !== 'ok' ? (
+                <ModuleNotice status={ownerStatus} reason={r.phone_owner?.status_reason || r.phone_owner?.error || undefined} />
+              ) : r.phone.reverse && (
                 <>
                   <DtRow label={i18n('results.phone.ownerName')} value={r.phone.reverse.name} />
                   <DtRow label={i18n('results.phone.address')} value={r.phone.reverse.address} />

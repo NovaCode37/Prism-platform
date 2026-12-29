@@ -37,6 +37,7 @@
     "targetPlaceholder": "Domain, IP, E-Mail, Telefon…",
     "scanType": "Scan-Typ",
     "modulesTitle": "Module",
+    "moduleUnavailable": "Nicht verfügbar",
     "history": "Verlauf",
     "compare": "Vergleichen",
     "compareSelected": "Ausgewählte vergleichen",

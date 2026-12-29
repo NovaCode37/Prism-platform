@@ -133,7 +133,7 @@ export interface PhoneData {
   line_type?: string;
   region?: string;
   timezones?: string[];
-  reverse?: { name?: string; address?: string; source?: string };
+  reverse?: { name?: string; address?: string; source?: string } | null;
   error?: string;
 }
 
@@ -288,6 +288,7 @@ export interface ScanResults {
   wayback?: WaybackData;
   opsec?: OpsecScore;
   phone?: PhoneData;
+  phone_owner?: ModuleStatusFields & { error?: string | null };
   telegram?: TelegramData;
   emailrep?: EmailRepData;
   smtp?: SmtpData;

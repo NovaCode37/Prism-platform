@@ -37,6 +37,7 @@
     "targetPlaceholder": "domínio, IP, e-mail, telefone…",
     "scanType": "Tipo de varredura",
     "modulesTitle": "Módulos",
+    "moduleUnavailable": "Indisponível",
     "history": "Histórico",
     "compare": "Comparar",
     "compareSelected": "Comparar selecionados",
