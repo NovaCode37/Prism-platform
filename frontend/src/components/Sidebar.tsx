@@ -97,7 +97,6 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   const [target, setTarget] = useState('');
   const [scanType, setScanType] = useState<ScanType>('domain');
   const [modules, setModules] = useState<string[]>(() => availableModules('domain'));
-  const available = availableModules(scanType);
   const [showModules, setShowModules] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const [tipVisible, setTipVisible] = useState(true);
@@ -211,6 +210,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
     handleTypeChange(r.type);
   };
 
+  const available = availableModules(scanType);
   const tip = t(`sidebar.tips.${tipIdx}`) || t('sidebar.tips.0');
 
   return (
