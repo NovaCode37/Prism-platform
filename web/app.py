@@ -750,9 +750,6 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         graph = build_graph(target, scan_type, results)
         results["graph"] = graph
 
-        report_path = generate_html_report(target, scan_type, results, opsec)
-        results["report_path"] = report_path
-
         _scans[scan_id].update(
             {
                 "status": "completed",
@@ -1110,53 +1107,51 @@ def _normalize_lang(raw: Optional[str]) -> str:
     key = raw.lower().split("-")[0].strip()
     return key if key in SUPPORTED_LANGS else "en"
 
-@app.get("/api/scan/{scan_id}/report", dependencies=[Depends(require_api_key)])
-@limiter.limit("10/minute")
-async def download_report(request: Request, scan_id: str, lang: str = "en"):
+def _render_download(scan: Dict, lang: str, extension: str) -> Response:
+    from tempfile import TemporaryDirectory
+
+    results = scan["results"]
+    generate = generate_pdf_report if extension == "pdf" else generate_html_report
+    safe_target = re.sub(r"[^a-zA-Z0-9._-]", "_", scan["target"])[:80]
+    filename = f"report_{safe_target}_{datetime.now():%Y%m%d_%H%M%S}.{extension}"
+    with TemporaryDirectory(prefix="prism-report-") as directory:
+        path = Path(directory) / filename
+        generate(
+            scan["target"], scan["scan_type"], results, results.get("opsec_score"),
+            output_path=str(path), lang=_normalize_lang(lang),
+        )
+        content = path.read_bytes()
+    return Response(
+        content=content,
+        media_type="application/pdf" if extension == "pdf" else "text/html",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+async def _download_report(request: Request, scan_id: str, lang: str, extension: str) -> Response:
     validate_scan_id(scan_id)
     scan = _load_scan(scan_id)
     if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
         return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    report_path = await loop.run_in_executor(
-        None,
-        lambda: generate_html_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-    )
-    scan["results"]["report_path"] = report_path
-    return FileResponse(
-        report_path,
-        media_type="text/html",
-        filename=os.path.basename(report_path),
-    )
+    try:
+        return await asyncio.to_thread(_render_download, scan, lang, extension)
+    except ImportError as exc:
+        return _server_error(exc, f"{extension} generation", status_code=501)
+    except Exception as exc:
+        return _server_error(exc, f"{extension} generation")
+
+
+@app.get("/api/scan/{scan_id}/report", dependencies=[Depends(require_api_key)])
+@limiter.limit("10/minute")
+async def download_report(request: Request, scan_id: str, lang: str = "en"):
+    return await _download_report(request, scan_id, lang, "html")
+
 
 @app.get("/api/scan/{scan_id}/report/pdf", dependencies=[Depends(require_api_key)])
 @limiter.limit("5/minute")
 async def download_report_pdf(request: Request, scan_id: str, lang: str = "en"):
-    validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
-    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
-        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    try:
-        pdf_path = await loop.run_in_executor(
-            None,
-            lambda: generate_pdf_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-        )
-    except ImportError as e:
-        return _server_error(e, "PDF generation (ImportError)", status_code=501)
-    except Exception as e:
-        return _server_error(e, "PDF generation")
-    return FileResponse(
-        pdf_path,
-        media_type="application/pdf",
-        filename=os.path.basename(pdf_path),
-    )
+    return await _download_report(request, scan_id, lang, "pdf")
+
 
 @app.post("/api/url-scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
