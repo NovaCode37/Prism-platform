@@ -247,7 +247,9 @@ async def _cache_purge_loop() -> None:
         await asyncio.sleep(_CACHE_PURGE_INTERVAL)
 
 def _scan_path(scan_id: str) -> str:
-    return os.path.join(_SCANS_DIR, f"{scan_id}.json")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+        raise ValueError("Invalid scan ID")
+    return os.path.join(_SCANS_DIR, os.path.basename(f"{scan_id}.json"))
 
 def _save_scan(scan_id: str, data: Dict) -> None:
     safe = {k: v for k, v in data.items() if k != "results" or v is not None}
@@ -1130,7 +1132,7 @@ def _render_download(scan: Dict, lang: str, extension: str) -> Response:
 
 async def _download_report(request: Request, scan_id: str, lang: str, extension: str) -> Response:
     validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
+    scan = _load_scan(str(uuid.UUID(scan_id)))
     if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
         return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
     try:

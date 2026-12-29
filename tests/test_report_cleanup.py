@@ -6,6 +6,12 @@ import pytest
 from web import app
 
 
+@pytest.mark.parametrize("invalid", ["nested/path", "not a scan", "nested\\path"])
+def test_report_storage_accepts_only_simple_ids(invalid):
+    with pytest.raises(ValueError, match="Invalid scan ID"):
+        app._scan_path(invalid)
+
+
 def test_finish_does_not_render_a_report(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_SCANS_DIR", str(tmp_path))
     monkeypatch.setitem(app._scans, "offline", {"status": "running"})
