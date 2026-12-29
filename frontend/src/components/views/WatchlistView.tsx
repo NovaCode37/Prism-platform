@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye, Plus, Trash2, Bell, Clock, RefreshCw, ChevronDown, ChevronUp, AlertTriangle, ArrowLeft, Pause, Play } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import type { Watchlist, ScanType } from '@/lib/types';
-import { formatWatchlistChange } from '@/lib/watchlist-alert-utils';
+import { encodeCsvCell, formatWatchlistChange } from '@/lib/watchlist-alert-utils';
 import { listWatchlists, createWatchlist, deleteWatchlist, setWatchlistPaused, testWebhook } from '@/lib/api';
 
 const SCAN_TYPES: (ScanType | 'auto')[] = ['auto', 'domain', 'ip', 'email', 'phone', 'username'];
@@ -168,7 +168,7 @@ const exportAlertsCsv = (w: Watchlist) => {
       a.removed.join('; '),
     ]);
     const header = ['time', 'added_count', 'removed_count', 'added', 'removed'];
-    const csv = [header, ...rows].map(r => r.join(',')).join('\n');
+    const csv = [header, ...rows].map(r => r.map(encodeCsvCell).join(',')).join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
