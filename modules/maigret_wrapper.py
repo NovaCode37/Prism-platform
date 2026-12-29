@@ -9,7 +9,7 @@ import sys
 sys.path.append('..')
 from config import OUTPUT_DIR, Colors
 from modules import get_proxies
-from modules.module_status import annotate, SKIPPED
+from modules.module_status import annotate, ERROR, OK, SKIPPED
 
 
 class MaigretWrapper:
@@ -115,6 +115,7 @@ class MaigretWrapper:
         print(f"\n{Colors.CYAN}Running Maigret search for '{username}'...{Colors.RESET}")
         print(f"{Colors.YELLOW}Checking top {top_sites} sites (this may take a while){Colors.RESET}")
 
+        timed_out = threading.Event()
         try:
             process = subprocess.Popen(
                 cmd,
@@ -124,8 +125,6 @@ class MaigretWrapper:
                 bufsize=1,
                 env=env,
             )
-
-            timed_out = threading.Event()
 
             def _stop():
                 timed_out.set()
@@ -155,12 +154,8 @@ class MaigretWrapper:
                     process.kill()
                     process.wait()
 
-            if timed_out.is_set():
-                result["error"] = f"Search exceeded {max_runtime}s and was stopped"
-                return result
-
             json_file = f"{output_path}.json"
-            if os.path.exists(json_file):
+            if json_file in result["output_files"] and os.path.exists(json_file):
                 with open(json_file, 'r', encoding='utf-8') as f:
                     json_data = json.load(f)
                     if isinstance(json_data, dict) and "sites" in json_data:
@@ -172,12 +167,16 @@ class MaigretWrapper:
                                     "status": "found"
                                 })
 
-            result["total_found"] = len(result["accounts"])
+        except Exception:
+            if not timed_out.is_set():
+                return annotate(result, ERROR, "Maigret failed to run or produced invalid output")
 
-        except Exception as e:
-            result["error"] = str(e)
-
-        return result
+        result["total_found"] = len(result["accounts"])
+        if timed_out.is_set():
+            return annotate(result, ERROR, f"Search exceeded {max_runtime}s and was stopped")
+        if process.returncode:
+            return annotate(result, ERROR, f"Maigret exited with code {process.returncode}")
+        return annotate(result, OK)
 
     def print_result(self, result: Dict):
         print(f"\n{Colors.CYAN}{'='*60}{Colors.RESET}")
