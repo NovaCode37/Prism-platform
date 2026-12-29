@@ -390,13 +390,17 @@ async def run_scan(
 
 
 async def _invoke(func, *args, **kwargs) -> Any:
+    from modules.diagnostics import clean_diagnostics, safe_reason
+
     try:
         if asyncio.iscoroutinefunction(func):
-            return await func(*args, **kwargs)
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, lambda: func(*args, **kwargs))
+            result = await func(*args, **kwargs)
+        else:
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, lambda: func(*args, **kwargs))
+        return clean_diagnostics(result)
     except Exception as exc:
-        return {"error": str(exc)}
+        return {"error": safe_reason(exc)}
 
 
 def _serialisable(results: Dict[str, Any]) -> Dict[str, Any]:

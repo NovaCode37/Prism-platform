@@ -29,6 +29,7 @@ import config
 from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
+from modules.diagnostics import clean_diagnostics, safe_reason
 from modules import get_proxies
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
@@ -222,7 +223,7 @@ def _load_scan(scan_id: str) -> Optional[Dict]:
     if os.path.exists(p):
         try:
             with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
+                return clean_diagnostics(json.load(f))
         except Exception:
             pass
     return None
@@ -484,13 +485,14 @@ async def _run_module(scan_id: str, name: str, coro_or_func, *args, **kwargs) ->
         # Ignore legacy non-OK cache entries so the module can re-run.
         if cached is not None and classify(cached) == OK:
             await _push(scan_id, _done_message(name, cached, cached=True))
-            return cached
+            return clean_diagnostics(cached)
     try:
         if asyncio.iscoroutinefunction(coro_or_func):
             result = await coro_or_func(*args, **kwargs)
         else:
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(None, lambda: coro_or_func(*args, **kwargs))
+        result = clean_diagnostics(result)
         status = classify(result)
         if isinstance(result, dict) and "status" not in result:
             result["status"] = status
@@ -500,8 +502,9 @@ async def _run_module(scan_id: str, name: str, coro_or_func, *args, **kwargs) ->
         await _push(scan_id, _done_message(name, result))
         return result
     except Exception as exc:
-        await _push(scan_id, {"type": "module_done", "module": name, "status": ERROR, "error": str(exc)})
-        return {"error": str(exc), "status": ERROR}
+        failure = annotate({}, ERROR, safe_reason(exc))
+        await _push(scan_id, _done_message(name, failure))
+        return failure
 
 async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list, webhook_url: Optional[str] = None) -> None:
     results: Dict[str, Any] = {}
@@ -722,7 +725,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         await _push(scan_id, {"type": "scan_complete", "scan_id": scan_id})
 
     except Exception as exc:
-        safe_err = str(exc).split("\n")[0][:200]
+        safe_err = safe_reason(exc).split("\n")[0][:200]
         _scans[scan_id].update({"status": "error", "error": safe_err})
         _save_scan(scan_id, _scans[scan_id])
         await _push(scan_id, {"type": "scan_error", "error": safe_err})
