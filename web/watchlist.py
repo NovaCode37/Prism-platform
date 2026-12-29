@@ -188,6 +188,22 @@ def fingerprint(results: Dict[str, Any]) -> List[str]:
     return sorted(out)
 
 
+_DIAGNOSTIC_KEYS = {"error", "status", "target"}
+
+
+def _unavailable_modules(results: Dict[str, Any]) -> List[str]:
+    """Modules that answered this run with an error and no data."""
+    return [
+        name for name, result in results.items()
+        if isinstance(result, dict) and result.get("error")
+        and not fingerprint({k: v for k, v in result.items() if k not in _DIAGNOSTIC_KEYS})
+    ]
+
+
+def _module_leaves(fp: List[str], name: str) -> Set[str]:
+    return {leaf for leaf in fp if leaf.startswith((f"{name}.", f"{name}=", f"{name}[]"))}
+
+
 def diff(old: Optional[List[str]], new: List[str]) -> Tuple[List[str], List[str]]:
     old_set = set(old or [])
     new_set = set(new)
@@ -202,6 +218,7 @@ def mark_error(watch_id: str) -> None:
 
 def record_run(watch_id: str, results: Dict[str, Any], status: str = "completed") -> Optional[Dict[str, Any]]:
     new_fp = fingerprint(results) if status == "completed" else None
+    unavailable = _unavailable_modules(results) if new_fp is not None else []
     with _WRITE_LOCK:
         entry = get_watchlist(watch_id)
         if not entry or entry["paused"]:
@@ -212,14 +229,20 @@ def record_run(watch_id: str, results: Dict[str, Any], status: str = "completed"
         entry["next_run"] = now + entry["interval_hours"] * 3600
         alert = None
         if new_fp is not None:
-            alert = _record_changes(entry, new_fp, now)
+            alert = _record_changes(entry, new_fp, now, unavailable)
             entry["run_count"] += 1
         _save(entry)
         return alert
 
 
-def _record_changes(entry: Dict[str, Any], new_fp: List[str], now: float) -> Optional[Dict[str, Any]]:
+def _record_changes(entry: Dict[str, Any], new_fp: List[str], now: float,
+                    unavailable: List[str]) -> Optional[Dict[str, Any]]:
     old_fp = entry["fingerprint"]
+    if unavailable:
+        current = set(new_fp)
+        for name in unavailable:
+            current = (current - _module_leaves(new_fp, name)) | _module_leaves(old_fp or [], name)
+        new_fp = sorted(current)
     alert = None
     if old_fp is not None:
         added, removed = diff(old_fp, new_fp)
