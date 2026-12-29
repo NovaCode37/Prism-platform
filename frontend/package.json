@@ -16,7 +16,8 @@
     "test:risk-levels": "node scripts/test-risk-levels.mjs",
     "test:scan-diff": "node scripts/test-scan-diff.mjs",
     "test:get-scan": "node scripts/test-get-scan.mjs",
-    "test:components": "vitest run"
+    "test:components": "vitest run",
+    "test:csv": "node scripts/test-csv-utils.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

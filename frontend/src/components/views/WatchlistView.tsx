@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { toCsv } from '@/lib/csv-utils';
 import { Eye, Plus, Trash2, Bell, Clock, RefreshCw, ChevronDown, ChevronUp, AlertTriangle, ArrowLeft, Pause, Play } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import type { Watchlist, ScanType } from '@/lib/types';
@@ -168,7 +169,7 @@ const exportAlertsCsv = (w: Watchlist) => {
       a.removed.join('; '),
     ]);
     const header = ['time', 'added_count', 'removed_count', 'added', 'removed'];
-    const csv = [header, ...rows].map(r => r.join(',')).join('\n');
+    const csv = toCsv([header, ...rows]);
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
