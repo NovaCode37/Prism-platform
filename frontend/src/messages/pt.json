@@ -312,6 +312,7 @@
     "accounts": { "title": "Busca de usuário", "platform": "Plataforma", "url": "URL", "time": "Tempo" },
     "virustotal": { "title": "VirusTotal", "malicious": "Malicioso", "suspicious": "Suspeito", "harmless": "Inofensivo", "undetected": "Não detectado", "country": "País", "asn": "ASN" },
     "abuseipdb": { "title": "AbuseIPDB", "abuseScore": "Pontuação de abuso", "totalReports": "Total de denúncias", "isp": "ISP", "usageType": "Tipo de uso", "torExit": "⚠ Nó de saída TOR" },
+    "netapi": { "compromisedFeed": "Lista de comprometidos", "listedNow": "Na lista agora", "listedBefore": "Já esteve na lista", "notListed": "Não está na lista", "reason": "Motivo", "matched": "Correspondência", "rank": "Posição no Top 1M", "notInTop1m": "Fora do Top 1M", "network": "Rede", "dnsProvider": "Provedor de DNS", "domainsOnIp": "Domínios neste IP" },
     "shodan": { "title": "Shodan", "openPorts": "Portas abertas", "cves": "CVEs encontradas" },
     "censys": { "titleCert": "Censys — Busca de certificados", "titleHost": "Censys — Info do host", "ip": "IP", "asn": "ASN", "location": "Localização", "openPorts": "Portas abertas", "subdomainsFmt": "Subdomínios ({n})", "services": "Serviços", "port": "Porta", "service": "Serviço", "software": "Software" },
     "darkweb": { "titleFmt": "Espelhos Dark Web — {n} encontrados", "sources": "Fontes" },

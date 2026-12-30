@@ -241,6 +241,7 @@ export interface NetAPIData extends ModuleStatusFields {
   block_reason?: string | null;
   threat_type?: string | null;
   registrar?: string | null;
+  in_top_1m?: boolean | null;
   rank?: number | null;
   rank_in_tld?: number | null;
   rank_snapshot?: string | null;
@@ -259,7 +260,7 @@ export interface NetAPIData extends ModuleStatusFields {
     ip_domains?: number | null;
     total?: number | null;
     country?: string | null;
-    domains?: { domain: string; registrar?: string | null; top1m_rank?: number | null; in_compromised_feed?: boolean }[];
+    domains?: { domain: string; registrar?: string | null; top1m_rank?: number | null; in_compromised_feed?: boolean | null }[];
   } | null;
   lookup_error?: string | null;
   error?: string | null;

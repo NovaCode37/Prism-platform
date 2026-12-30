@@ -8,6 +8,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from modules.netapi import NetAPILookup, is_enabled
+from modules.opsec_score import score_from_results
 
 
 class FakeResponse:
@@ -86,6 +87,7 @@ LOOKUP_IP = {
     "domains": [
         {"domain": "example.com", "registrar": "Example Registrar LLC", "top1m_rank": 11, "in_compromised_feed": False},
         {"domain": "example.net", "registrar": None, "top1m_rank": None, "in_compromised_feed": True},
+        {"domain": "example.org", "registrar": None, "top1m_rank": None, "in_compromised_feed": "false"},
         {"registrar": "no domain"},
     ],
 }
@@ -176,8 +178,69 @@ def test_domain_clean_and_unranked(enabled):
     assert result["status"] == "ok"
     assert result["listed_now"] is False
     assert result["listed_ever"] is False
+    assert result["in_top_1m"] is False
     assert result["rank"] is None
     assert result["rank_error"] is None
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"listed_now": False},
+    {"listed_ever": False},
+    {"listed_now": None, "listed_ever": None},
+    {"listed_now": "false", "listed_ever": "false"},
+    {"listed_now": "true", "listed_ever": "true"},
+    {"listed_now": 0, "listed_ever": 0},
+    {"listed_now": 1, "listed_ever": 1},
+    {"listed_now": True, "listed_ever": False},
+])
+def test_invalid_listing_flags_are_no_verdict(enabled, capsys, payload):
+    fake_get, calls = _by_method({"compromised-check": FakeResponse(200, payload)})
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        lookup = NetAPILookup()
+        results = [lookup.search_domain("example.com"), lookup.search_ip("203.0.113.7")]
+
+    for result in results:
+        assert result["status"] == "error"
+        assert "no valid listing flags" in result["error"]
+        assert result["listed_now"] is None
+        assert result["listed_ever"] is None
+        score = score_from_results({"netapi": result, "smtp": {"exists": False}})
+        assert score["categories"]["data_exposure"]["score"] == 35
+        assert not [f for f in score["all_findings"] if "NetAPI" in f["message"]]
+        lookup.print_result(result)
+    assert len(calls) == 2
+    out = capsys.readouterr().out
+    assert "Not in the compromised feed" not in out
+    assert "Listed in the compromised feed" not in out
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"in_top_1m": "false", "rank": None},
+    {"in_top_1m": False, "rank": 11},
+    {"in_top_1m": True, "rank": None},
+    {"in_top_1m": True, "rank": "11"},
+    {"in_top_1m": True, "rank": True},
+])
+def test_invalid_rank_is_unknown_not_unranked(enabled, capsys, payload):
+    fake_get, _ = _by_method({
+        "compromised-check": FakeResponse(200, CLEAN_DOMAIN),
+        "domain-rank": FakeResponse(200, payload),
+    })
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        lookup = NetAPILookup()
+        result = lookup.search_domain("example.org")
+
+    assert result["status"] == "ok"
+    assert result["listed_now"] is False
+    assert result["in_top_1m"] is None
+    assert result["rank"] is None
+    assert "no valid rank" in result["rank_error"]
+    lookup.print_result(result)
+    out = capsys.readouterr().out
+    assert "Top 1M rank: unknown" in out
+    assert "not in the Top 1M" not in out
 
 
 def test_rank_failure_keeps_the_feed_check(enabled):
@@ -244,8 +307,8 @@ def test_ip_lookup_with_key(with_key):
     lookup = result["lookup"]
     assert lookup["total"] == 2
     assert lookup["network"] == "EXAMPLE-NET"
-    assert [d["domain"] for d in lookup["domains"]] == ["example.com", "example.net"]
-    assert lookup["domains"][1]["in_compromised_feed"] is True
+    assert [d["domain"] for d in lookup["domains"]] == ["example.com", "example.net", "example.org"]
+    assert [d["in_compromised_feed"] for d in lookup["domains"]] == [False, True, None]
 
 
 def test_ipv6_skips_the_ipv4_only_lookup(with_key):

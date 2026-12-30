@@ -102,7 +102,7 @@ class OpsecScorer:
             return
         reason = netapi_result.get("block_reason")
         detail = f" ({reason})" if reason else ""
-        if netapi_result.get("listed_now"):
+        if netapi_result.get("listed_now") is True:
             self._deduct("data_exposure", 20, "HIGH",
                          f"Listed in the NetAPI compromised feed{detail}")
 

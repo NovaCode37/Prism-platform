@@ -312,6 +312,7 @@
     "accounts": { "title": "Поиск по имени пользователя", "platform": "Платформа", "url": "URL", "time": "Время" },
     "virustotal": { "title": "VirusTotal", "malicious": "Вредоносно", "suspicious": "Подозрительно", "harmless": "Безопасно", "undetected": "Не обнаружено", "country": "Страна", "asn": "ASN" },
     "abuseipdb": { "title": "AbuseIPDB", "abuseScore": "Индекс злоупотреблений", "totalReports": "Всего жалоб", "isp": "Провайдер", "usageType": "Тип использования", "torExit": "⚠ Выходной узел TOR" },
+    "netapi": { "compromisedFeed": "Список скомпрометированных", "listedNow": "Сейчас в списке", "listedBefore": "Раньше был в списке", "notListed": "Нет в списке", "reason": "Причина", "matched": "Совпадение", "rank": "Место в Top 1M", "notInTop1m": "Нет в Top 1M", "network": "Сеть", "dnsProvider": "DNS-провайдер", "domainsOnIp": "Домены на этом IP" },
     "shodan": { "title": "Shodan", "openPorts": "Открытые порты", "cves": "Найденные CVE" },
     "censys": { "titleCert": "Censys — поиск сертификатов", "titleHost": "Censys — данные хоста", "ip": "IP", "asn": "ASN", "location": "Местоположение", "openPorts": "Открытые порты", "subdomainsFmt": "Поддомены ({n})", "services": "Сервисы", "port": "Порт", "service": "Сервис", "software": "Программа" },
     "darkweb": { "titleFmt": "Зеркала в даркнете — найдено {n}", "sources": "Источники" },

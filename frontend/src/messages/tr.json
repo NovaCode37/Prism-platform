@@ -312,6 +312,7 @@
     "accounts": { "title": "Kullanıcı Adı Araması", "platform": "Platform", "url": "URL", "time": "Süre" },
     "virustotal": { "title": "VirusTotal", "malicious": "Zararlı", "suspicious": "Şüpheli", "harmless": "Zararsız", "undetected": "Tespit edilmedi", "country": "Ülke", "asn": "ASN" },
     "abuseipdb": { "title": "AbuseIPDB", "abuseScore": "İstismar Puanı", "totalReports": "Toplam Rapor", "isp": "İSS", "usageType": "Kullanım Türü", "torExit": "⚠ TOR Çıkış Düğümü" },
+    "netapi": { "compromisedFeed": "Ele geçirilenler listesi", "listedNow": "Şu anda listede", "listedBefore": "Daha önce listedeydi", "notListed": "Listede değil", "reason": "Neden", "matched": "Eşleşme", "rank": "Top 1M sırası", "notInTop1m": "Top 1M'de değil", "network": "Ağ", "dnsProvider": "DNS sağlayıcısı", "domainsOnIp": "Bu IP'deki alan adları" },
     "shodan": { "title": "Shodan", "openPorts": "Açık Portlar", "cves": "Bulunan CVE'ler" },
     "censys": { "titleCert": "Censys — Sertifika Araması", "titleHost": "Censys — Ana Bilgisayar Bilgisi", "ip": "IP", "asn": "ASN", "location": "Konum", "openPorts": "Açık Portlar", "subdomainsFmt": "Alt Alan Adları ({n})", "services": "Hizmetler", "port": "Port", "service": "Hizmet", "software": "Yazılım" },
     "darkweb": { "titleFmt": "Karanlık Web Aynaları — {n} bulundu", "sources": "Kaynaklar" },

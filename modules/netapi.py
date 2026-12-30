@@ -110,6 +110,7 @@ class NetAPILookup:
             "block_reason": None,
             "threat_type": None,
             "registrar": None,
+            "in_top_1m": None,
             "rank": None,
             "rank_in_tld": None,
             "rank_snapshot": None,
@@ -124,10 +125,17 @@ class NetAPILookup:
         if data is None:
             annotate(result, status, reason)
             return False
+        # Only two real booleans that agree are a verdict. A missing, null or
+        # string flag must read neither as clean nor as listed.
+        listed_now, listed_ever = data.get("listed_now"), data.get("listed_ever")
+        if (not isinstance(listed_now, bool) or not isinstance(listed_ever, bool)
+                or (listed_now and not listed_ever)):
+            annotate(result, ERROR, "NetAPI compromised-check returned no valid listing flags")
+            return False
         registrar = data.get("registrar")
         result.update({
-            "listed_now": bool(data.get("listed_now")),
-            "listed_ever": bool(data.get("listed_ever")),
+            "listed_now": listed_now,
+            "listed_ever": listed_ever,
             "matched_value": data.get("matched_value"),
             "first_seen": data.get("first_seen"),
             "last_seen": data.get("last_seen"),
@@ -142,7 +150,13 @@ class NetAPILookup:
         if data is None:
             result["rank_error"] = reason
             return
-        result["rank"] = data.get("rank")
+        in_top_1m, rank = data.get("in_top_1m"), data.get("rank")
+        ranked = isinstance(rank, int) and not isinstance(rank, bool) and rank > 0
+        if not isinstance(in_top_1m, bool) or in_top_1m != ranked:
+            result["rank_error"] = "NetAPI domain-rank returned no valid rank"
+            return
+        result["in_top_1m"] = in_top_1m
+        result["rank"] = rank if ranked else None
         result["rank_in_tld"] = data.get("rank_in_tld")
         result["rank_snapshot"] = data.get("snapshot_date")
 
@@ -153,7 +167,7 @@ class NetAPILookup:
         registrar = data.get("registrar") if isinstance(data.get("registrar"), dict) else {}
         ip_domains = data.get("ip_domains")
         return {
-            "found": bool(data.get("found")),
+            "found": data.get("found") is True,
             "registrar": registrar.get("name"),
             "registered_on": data.get("registered_on"),
             "expires_on": data.get("expires_on"),
@@ -171,14 +185,15 @@ class NetAPILookup:
         domains: List[Dict[str, Any]] = []
         for entry in data.get("domains") or []:
             if isinstance(entry, dict) and entry.get("domain"):
+                flag = entry.get("in_compromised_feed")
                 domains.append({
                     "domain": entry.get("domain"),
                     "registrar": entry.get("registrar"),
                     "top1m_rank": entry.get("top1m_rank"),
-                    "in_compromised_feed": bool(entry.get("in_compromised_feed")),
+                    "in_compromised_feed": flag if isinstance(flag, bool) else None,
                 })
         return {
-            "found": bool(data.get("found")),
+            "found": data.get("found") is True,
             "total": data.get("total"),
             "asn": network.get("asn"),
             "network": network.get("name"),
@@ -240,12 +255,14 @@ class NetAPILookup:
             print(f"{Colors.RED}Error: {result['error']}{Colors.RESET}")
             return
 
-        if result.get("listed_now"):
+        if result.get("listed_now") is True:
             print(f"{Colors.RED}Listed in the compromised feed now{Colors.RESET}")
-        elif result.get("listed_ever"):
+        elif result.get("listed_ever") is True:
             print(f"{Colors.YELLOW}Listed in the compromised feed before{Colors.RESET}")
-        else:
+        elif result.get("listed_ever") is False:
             print(f"{Colors.GREEN}Not in the compromised feed{Colors.RESET}")
+        else:
+            print(f"{Colors.YELLOW}Compromised feed: unknown{Colors.RESET}")
         if result.get("block_reason"):
             print(f"  Reason     : {result['block_reason']}")
         if result.get("first_seen"):
@@ -254,7 +271,9 @@ class NetAPILookup:
 
         if result.get("target_type") == "domain":
             rank = result.get("rank")
-            print(f"  Top 1M rank: {rank if rank else 'not in the Top 1M'}")
+            if not rank:
+                rank = "not in the Top 1M" if result.get("in_top_1m") is False else "unknown"
+            print(f"  Top 1M rank: {rank}")
 
         lookup = result.get("lookup") or {}
         if lookup.get("registrar"):

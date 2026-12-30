@@ -829,6 +829,11 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
+  // Without two real flags there is no verdict, e.g. on a rate-limited scan.
+  const netapiVerdict = r.netapi?.listed_now === true ? { key: 'results.netapi.listedNow', color: '#f85149' }
+    : r.netapi?.listed_ever === true ? { key: 'results.netapi.listedBefore', color: '#d29922' }
+    : r.netapi?.listed_now === false && r.netapi.listed_ever === false ? { key: 'results.netapi.notListed', color: '#3fb950' }
+    : { key: 'results.common.unknown', color: '#8b949e' };
 
   const skippedIpProviders = [
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
@@ -1327,30 +1332,28 @@ export function ScanResults({ scan, onHome }: Props) {
             </KeyModuleCard>
             <KeyModuleCard title="NetAPI" mod={r.netapi} onRefresh={() => refreshModule('netapi')} refreshing={isRefreshing('netapi')}>
               <div className="space-y-1.5">
-                <div className="dt-row"><span className="dt-label">Compromised feed</span>
-                  <span className="font-semibold" style={{ color: r.netapi?.listed_now ? '#f85149' : r.netapi?.listed_ever ? '#d29922' : '#3fb950' }}>
-                    {r.netapi?.listed_now ? 'Listed now' : r.netapi?.listed_ever ? 'Listed before' : 'Not listed'}
-                  </span>
+                <div className="dt-row"><span className="dt-label">{i18n('results.netapi.compromisedFeed')}</span>
+                  <span className="font-semibold" style={{ color: netapiVerdict.color }}>{i18n(netapiVerdict.key)}</span>
                 </div>
-                <DtRow label="Reason" value={r.netapi?.block_reason} />
-                <DtRow label="Matched" value={r.netapi?.matched_value !== r.netapi?.target ? r.netapi?.matched_value : null} />
+                <DtRow label={i18n('results.netapi.reason')} value={r.netapi?.block_reason} />
+                <DtRow label={i18n('results.netapi.matched')} value={r.netapi?.matched_value !== r.netapi?.target ? r.netapi?.matched_value : null} />
                 <DtRow label={i18n('results.fields.firstSeen')} value={r.netapi?.first_seen} />
                 <DtRow label={i18n('results.fields.lastSeen')} value={r.netapi?.last_seen} />
                 {r.netapi?.target_type === 'domain' && (
-                  <DtRow label="Top 1M rank" value={r.netapi?.rank ?? (r.netapi?.rank_error ? null : 'not in the Top 1M')} />
+                  <DtRow label={i18n('results.netapi.rank')} value={r.netapi?.rank ?? (r.netapi?.in_top_1m === false ? i18n('results.netapi.notInTop1m') : null)} />
                 )}
-                <DtRow label="Registrar" value={r.netapi?.lookup?.registrar ?? r.netapi?.registrar} />
-                <DtRow label="Registered" value={r.netapi?.lookup?.registered_on} />
-                <DtRow label="Expires" value={r.netapi?.lookup?.expires_on} />
-                <DtRow label="IP" value={r.netapi?.lookup?.ip} />
-                <DtRow label="Network" value={r.netapi?.lookup?.network ? `AS${r.netapi.lookup.asn ?? ''} ${r.netapi.lookup.network}` : null} />
-                <DtRow label="DNS provider" value={r.netapi?.lookup?.dns_provider} />
-                <DtRow label="Domains on this IP" value={r.netapi?.lookup?.total ?? r.netapi?.lookup?.ip_domains} />
+                <DtRow label={i18n('results.whois.registrar')} value={r.netapi?.lookup?.registrar ?? r.netapi?.registrar} />
+                <DtRow label={i18n('results.whois.created')} value={r.netapi?.lookup?.registered_on} />
+                <DtRow label={i18n('results.whois.expires')} value={r.netapi?.lookup?.expires_on} />
+                <DtRow label={i18n('results.censys.ip')} value={r.netapi?.lookup?.ip} />
+                <DtRow label={i18n('results.netapi.network')} value={r.netapi?.lookup?.network ? `AS${r.netapi.lookup.asn ?? ''} ${r.netapi.lookup.network}` : null} />
+                <DtRow label={i18n('results.netapi.dnsProvider')} value={r.netapi?.lookup?.dns_provider} />
+                <DtRow label={i18n('results.netapi.domainsOnIp')} value={r.netapi?.lookup?.total ?? r.netapi?.lookup?.ip_domains} />
               </div>
               {(r.netapi?.lookup?.domains?.length ?? 0) > 0 && (
                 <div className="mt-3">
                   {r.netapi?.lookup?.domains?.map(d => (
-                    <span key={d.domain} className={`tag ${d.in_compromised_feed ? 'tag-red' : ''}`}>{d.domain}</span>
+                    <span key={d.domain} className={`tag ${d.in_compromised_feed === true ? 'tag-red' : ''}`}>{d.domain}</span>
                   ))}
                 </div>
               )}

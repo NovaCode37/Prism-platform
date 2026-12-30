@@ -413,6 +413,19 @@
       "usageType": "Typ Użycia",
       "torExit": "⚠ TOR Exit Node"
     },
+    "netapi": {
+      "compromisedFeed": "Lista skompromitowanych",
+      "listedNow": "Obecnie na liście",
+      "listedBefore": "Wcześniej na liście",
+      "notListed": "Brak na liście",
+      "reason": "Powód",
+      "matched": "Dopasowanie",
+      "rank": "Pozycja w Top 1M",
+      "notInTop1m": "Poza Top 1M",
+      "network": "Sieć",
+      "dnsProvider": "Dostawca DNS",
+      "domainsOnIp": "Domeny na tym IP"
+    },
     "shodan": {
       "title": "Shodan",
       "openPorts": "Otwarte Porty",

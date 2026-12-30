@@ -47,6 +47,8 @@ class TestScoreFromResults:
         ({"status": "ok", "listed_now": False, "listed_ever": True}, 35),
         ({"status": "ok", "listed_now": False, "listed_ever": False}, 35),
         ({"status": "skipped", "listed_now": None}, 35),
+        ({"status": "ok", "listed_now": "false", "listed_ever": "false"}, 35),
+        ({"status": "ok"}, 35),
     ])
     def test_netapi_deductions(self, netapi, expected):
         result = score_from_results({"netapi": netapi, "smtp": {"exists": False}})
