@@ -41,6 +41,30 @@ describe('result error boundaries', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('keeps valid DarkEye rows visible next to a record with null fields', () => {
+    const scan = scanWithMessage('fixture');
+    render(
+      <I18nProvider>
+        <ScanResults scan={{ ...scan, results: {
+          darkeye: {
+            status: 'ok',
+            total: 2,
+            products: [{ product: 'Breach House', status: 'ok', truncated: false, error: null }],
+            records: [
+              { product: 'Breach House', category: 'breach', id: null, title: null, website: null, group: null, discovered: null },
+              { product: 'Breach House', category: 'ransomware', id: '77', title: 'Example Corp', group: 'akira', discovered: '2026-11-02 10:00:00' },
+            ],
+          },
+        } }} onHome={() => {}} />
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'DarkEye' }));
+
+    expect(screen.getByText('Example Corp')).toBeTruthy();
+    expect(screen.getByText('2026-11-02')).toBeTruthy();
+    expect(screen.queryByText('Unable to load this tab')).toBeNull();
+  });
+
   it('contains a child render error and recovers when the user changes tabs', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'));
     const onCaughtError = vi.fn();

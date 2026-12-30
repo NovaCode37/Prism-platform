@@ -1,6 +1,6 @@
 import os
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 import requests
@@ -69,8 +69,8 @@ class DarkEyeLookup:
             )
         except requests.Timeout:
             raise DarkEyeError(ERROR, f"{product} did not respond within {self.TIMEOUT}s")
-        except requests.RequestException as e:
-            raise DarkEyeError(ERROR, f"{product}: {str(e)[:200]}")
+        except requests.RequestException:
+            raise DarkEyeError(ERROR, f"{product} could not be reached")
 
         if r.status_code in (401, 403):
             raise DarkEyeError(ERROR, f"Invalid {product} API key")
@@ -84,19 +84,29 @@ class DarkEyeLookup:
             raise DarkEyeError(ERROR, f"{product} returned a non-JSON response")
 
     @staticmethod
-    def _record(product: str, category: str, item: Dict[str, Any]) -> Dict[str, Any]:
+    def _text(value: Any) -> Optional[str]:
+        return value if isinstance(value, str) else None
+
+    @staticmethod
+    def _int(value: Any) -> Optional[int]:
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    @classmethod
+    def _record(cls, product: str, category: str, item: Dict[str, Any]) -> Dict[str, Any]:
         item_id = item.get("id", item.get("victim_id"))
+        if cls._int(item_id) is not None:
+            item_id = str(item_id)
         return {
             "product": product,
             "category": category,
-            "id": str(item_id) if item_id is not None else None,
-            "title": item.get("post_title"),
-            "website": item.get("website"),
-            "group": item.get("group_name"),
-            "country": item.get("country"),
-            "discovered": item.get("discovered"),
-            "post_url": item.get("post_url"),
-            "identities_found": item.get("Identities Found"),
+            "id": cls._text(item_id),
+            "title": cls._text(item.get("post_title")),
+            "website": cls._text(item.get("website")),
+            "group": cls._text(item.get("group_name")),
+            "country": cls._text(item.get("country")),
+            "discovered": cls._text(item.get("discovered")),
+            "post_url": cls._text(item.get("post_url")),
+            "identities_found": cls._int(item.get("Identities Found")),
         }
 
     def _search_hibr(self, kind: str, term: str) -> Dict[str, Any]:
@@ -108,7 +118,7 @@ class DarkEyeLookup:
                 url = f"{self.HIBR_URL}/{kind}/{quote(term, safe='')}/{page}"
                 data = self._get(HIBR_PRODUCT, url, self.hibr_key, {"dataset": dataset})
                 if isinstance(data, dict) and data.get("success") is False:
-                    raise DarkEyeError(ERROR, data.get("message") or f"{HIBR_PRODUCT} reported an error")
+                    raise DarkEyeError(ERROR, self._text(data.get("message")) or f"{HIBR_PRODUCT} reported an error")
                 if not isinstance(data, dict) or not isinstance(data.get("results"), list):
                     raise DarkEyeError(ERROR, f"{HIBR_PRODUCT} returned an unexpected response")
                 results = data["results"]

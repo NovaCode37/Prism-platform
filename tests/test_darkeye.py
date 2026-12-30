@@ -3,6 +3,7 @@ import sys
 from unittest.mock import patch
 
 import pytest
+import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -187,6 +188,67 @@ def test_malformed_hibr_pagination_keeps_breach_house(keys, pagination):
     assert products["Breach House"]["status"] == "ok"
     assert result["records"]
     assert all(r["product"] == "Breach House" for r in result["records"])
+
+
+@pytest.mark.parametrize("bad", [1762077600, 1.5, True, {"en": "Example"}, ["Example"]])
+def test_malformed_record_fields_become_null_and_keep_valid_siblings(keys, bad):
+    malformed = {
+        "id": {"oid": "a0"},
+        "post_title": bad,
+        "website": bad,
+        "group_name": bad,
+        "country": bad,
+        "discovered": bad,
+        "post_url": bad,
+        "Identities Found": [bad],
+    }
+    ransomware = {**HIBR_RANSOMWARE, "results": [malformed, *HIBR_RANSOMWARE["results"]]}
+    breach_house = {**BREACH_HOUSE, "breaches": {"total": 2, "results": [malformed, *BREACH_HOUSE["breaches"]["results"]]}}
+    routes = {
+        "ransomware": FakeResponse(payload=ransomware),
+        "breach": FakeResponse(payload=HIBR_BREACH),
+        "breach_house": FakeResponse(payload=breach_house),
+    }
+    with patch("modules.darkeye.get_with_retry", side_effect=respond(routes)):
+        result = DarkEyeLookup().search_domain("example.com")
+
+    assert result["status"] == "ok"
+    assert all(p["status"] == "ok" for p in result["products"])
+    fields = ("id", "title", "website", "group", "country", "discovered", "post_url")
+    assert all(r[f] is None or isinstance(r[f], str) for r in result["records"] for f in fields)
+    blank = [r for r in result["records"] if r["id"] is None]
+    assert [r["product"] for r in blank] == ["HaveIBeenRansom", "Breach House"]
+    assert all(r[f] is None for r in blank for f in (*fields, "identities_found"))
+    kept = {(r["product"], r["id"]): r for r in result["records"] if r["id"] is not None}
+    assert kept[("HaveIBeenRansom", "a1")]["title"] == "Example Corp"
+    assert kept[("HaveIBeenRansom", "a1")]["discovered"] == "2026-11-02 10:00:00"
+    assert kept[("HaveIBeenRansom", "a1")]["identities_found"] == 12
+    assert kept[("Breach House", "br-1")]["title"] == "Example leak"
+    assert kept[("Breach House", "77")]["group"] == "akira"
+
+
+@pytest.mark.parametrize("message", [["bad"], {"detail": "bad"}, 7])
+def test_malformed_hibr_error_message_is_replaced(keys, message):
+    routes = {
+        "ransomware": FakeResponse(payload={"success": False, "message": message}),
+        "breach_house": FakeResponse(payload=BREACH_HOUSE),
+    }
+    with patch("modules.darkeye.get_with_retry", side_effect=respond(routes)):
+        result = DarkEyeLookup().search_domain("example.com")
+    assert result["products"][0]["error"] == "HaveIBeenRansom reported an error"
+    assert result["products"][1]["status"] == "ok"
+
+
+def test_request_exception_text_is_not_returned(keys):
+    secret = "HTTPSConnectionPool(host='proxy.internal', port=3128): user:pass@proxy.internal"
+    with patch("modules.darkeye.get_with_retry", side_effect=requests.ConnectionError(secret)):
+        result = DarkEyeLookup().search_domain("example.com")
+    assert result["status"] == "error"
+    assert [p["error"] for p in result["products"]] == [
+        "HaveIBeenRansom could not be reached",
+        "Breach House could not be reached",
+    ]
+    assert "proxy.internal" not in str(result)
 
 
 def test_rate_limited_when_every_product_is(keys):
