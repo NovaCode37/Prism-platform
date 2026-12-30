@@ -376,6 +376,14 @@ function ModuleNotice({ status, reason }: { status: Exclude<ModuleStatus, 'ok'>;
   );
 }
 
+// Without two real flags there is no verdict, e.g. on a rate-limited scan.
+function netapiVerdict(flags?: { listed_now?: boolean | null; listed_ever?: boolean | null }): { key: string; color: string } {
+  if (flags?.listed_now === true) return { key: 'results.netapi.listedNow', color: '#f85149' };
+  if (flags?.listed_ever === true) return { key: 'results.netapi.listedBefore', color: '#d29922' };
+  if (flags?.listed_now === false && flags.listed_ever === false) return { key: 'results.netapi.notListed', color: '#3fb950' };
+  return { key: 'results.common.unknown', color: '#8b949e' };
+}
+
 function KeyModuleCard({ title, mod, children, onRefresh, refreshing = false }: {
   title: string;
   mod?: (ModuleStatusFields & { error?: string | null }) | null;
@@ -829,11 +837,6 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
-  // Without two real flags there is no verdict, e.g. on a rate-limited scan.
-  const netapiVerdict = r.netapi?.listed_now === true ? { key: 'results.netapi.listedNow', color: '#f85149' }
-    : r.netapi?.listed_ever === true ? { key: 'results.netapi.listedBefore', color: '#d29922' }
-    : r.netapi?.listed_now === false && r.netapi.listed_ever === false ? { key: 'results.netapi.notListed', color: '#3fb950' }
-    : { key: 'results.common.unknown', color: '#8b949e' };
 
   const skippedIpProviders = [
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
@@ -1333,7 +1336,7 @@ export function ScanResults({ scan, onHome }: Props) {
             <KeyModuleCard title="NetAPI" mod={r.netapi} onRefresh={() => refreshModule('netapi')} refreshing={isRefreshing('netapi')}>
               <div className="space-y-1.5">
                 <div className="dt-row"><span className="dt-label">{i18n('results.netapi.compromisedFeed')}</span>
-                  <span className="font-semibold" style={{ color: netapiVerdict.color }}>{i18n(netapiVerdict.key)}</span>
+                  <span className="font-semibold" style={{ color: netapiVerdict(r.netapi).color }}>{i18n(netapiVerdict(r.netapi).key)}</span>
                 </div>
                 <DtRow label={i18n('results.netapi.reason')} value={r.netapi?.block_reason} />
                 <DtRow label={i18n('results.netapi.matched')} value={r.netapi?.matched_value !== r.netapi?.target ? r.netapi?.matched_value : null} />
