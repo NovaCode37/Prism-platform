@@ -97,6 +97,26 @@ python cli.py history --json
 - `0`: The list was printed, also when no scans are stored.
 
 ---
+## `show`
+Print one scan stored under `scan_data/`: its id, target, type, status, start and completion time, then each module's results. Use an id from `history`. The scan is read as stored; nothing is scanned again.
+
+### Usage
+```bash
+python cli.py show <scan_id> [--json]
+```
+### Options
+- `--json`: Output the stored scan as raw JSON, in the shape `GET /api/scan/{id}` returns (without the owner, the graph and the report path).
+
+### Example
+```bash
+python cli.py show 3f2b8c1e-6f1a-4c2d-9b7e-0a1b2c3d4e5f
+python cli.py show 3f2b8c1e-6f1a-4c2d-9b7e-0a1b2c3d4e5f --json
+```
+### Exit Codes
+- `0`: The scan was printed.
+- `1`: No stored scan has that id.
+
+---
 ## `watchlist`
 Manage background targets for scheduled periodic re-scanning.
 

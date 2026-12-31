@@ -583,3 +583,106 @@ def test_cli_writes_every_requested_format(monkeypatch, flags, expected):
 
     assert exc.value.code == 0
     assert sorted(written) == sorted((fmt, f"report.{fmt}") for fmt in expected)
+
+
+def _run_show(capsys, *args):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["show", *args])
+    return exc.value.code, capsys.readouterr()
+
+
+_SHOW_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def test_show_prints_one_stored_scan_and_its_module_results(monkeypatch, tmp_path, capsys):
+    _store_scans(monkeypatch, tmp_path, [
+        _stored_scan(
+            _SHOW_ID, "example.com", "domain", "2026-06-01T09:30:00",
+            completed_at="2026-06-01T09:31:15",
+            results={"whois": {"registrar": "Example Registrar"}, "opsec_score": {"score": 80}},
+        ),
+        _stored_scan("22222222-2222-4222-8222-222222222222", "8.8.8.8", "ip", "2026-06-02T12:00:00"),
+    ])
+
+    code, captured = _run_show(capsys, _SHOW_ID)
+
+    assert code == 0
+    assert captured.err == ""
+    head = [line.split(None, 1) for line in captured.out.splitlines()[:6]]
+    assert head == [
+        ["ID:", _SHOW_ID],
+        ["Target:", "example.com"],
+        ["Type:", "domain"],
+        ["Status:", "completed"],
+        ["Started:", "2026-06-01 09:30"],
+        ["Completed:", "2026-06-01 09:31"],
+    ]
+    assert "[whois]" in captured.out
+    assert '"registrar": "Example Registrar"' in captured.out
+    assert "8.8.8.8" not in captured.out
+
+
+def test_show_json_matches_the_api_shape_and_is_alone_on_stdout(monkeypatch, tmp_path, capsys):
+    import json
+
+    _store_scans(monkeypatch, tmp_path, [
+        _stored_scan(
+            _SHOW_ID, "example.com", "domain", "2026-06-01T09:30:00",
+            results={
+                "whois": {"registrar": "Example Registrar"},
+                "graph": {"nodes": [], "edges": []},
+                "report_path": "/tmp/report.html",
+            },
+        ),
+    ])
+
+    code, captured = _run_show(capsys, _SHOW_ID, "--json")
+
+    assert code == 0
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "scan_id": _SHOW_ID,
+        "target": "example.com",
+        "scan_type": "domain",
+        "status": "completed",
+        "started_at": "2026-06-01T09:30:00",
+        "progress": [],
+        "results": {"whois": {"registrar": "Example Registrar"}},
+    }
+
+
+@pytest.mark.parametrize("scan_id", ["99999999-9999-4999-8999-999999999999", "../etc/passwd", "bad id"])
+def test_show_refuses_an_unknown_or_invalid_id(monkeypatch, tmp_path, capsys, scan_id):
+    _store_scans(monkeypatch, tmp_path, [
+        _stored_scan(_SHOW_ID, "example.com", "domain", "2026-06-01T09:30:00"),
+    ])
+
+    code, captured = _run_show(capsys, scan_id)
+
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err.startswith("No stored scan with ID")
+
+
+def test_show_reads_a_running_scan_as_stored(monkeypatch, tmp_path, capsys):
+    _store_scans(monkeypatch, tmp_path, [
+        _stored_scan(_SHOW_ID, "example.com", "domain", "2026-06-01T09:30:00", status="running", results=None),
+    ])
+
+    code, captured = _run_show(capsys, _SHOW_ID)
+
+    assert code == 0
+    assert "Status:    running" in captured.out
+    assert captured.out.rstrip().endswith("No results stored.")
+
+
+def test_show_keeps_control_characters_off_the_terminal(monkeypatch, tmp_path, capsys):
+    _store_scans(monkeypatch, tmp_path, [
+        _stored_scan(_SHOW_ID, "evil\n\x1b[31mname", "username", "2026-06-01T09:30:00"),
+    ])
+
+    code, captured = _run_show(capsys, _SHOW_ID)
+
+    assert code == 0
+    assert "\x1b" not in captured.out
+    assert "Target:    evil??[31mname" in captured.out

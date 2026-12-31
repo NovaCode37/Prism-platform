@@ -468,6 +468,10 @@ def build_parser() -> argparse.ArgumentParser:
     history_p = sub.add_parser("history", help="List the 50 most recent stored scans, newest first")
     history_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
 
+    show_p = sub.add_parser("show", help="Print one stored scan")
+    show_p.add_argument("scan_id", help="ID of a stored scan, as listed by history")
+    show_p.add_argument("--json", dest="fmt_json", action="store_true", default=False, help="Output JSON")
+
     watch_p = sub.add_parser("watchlist", help="Manage scheduled re-scans")
     watch_p.set_defaults(watch_parser=watch_p)
     watch_sub = watch_p.add_subparsers(dest="watch_command")
@@ -573,6 +577,44 @@ def run_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _shown_scan(scan: Dict[str, Any]) -> Dict[str, Any]:
+    """A stored scan in the shape ``GET /api/scan/{id}`` returns: no owner, graph or report path."""
+    from modules.diagnostics import clean_diagnostics
+
+    record = {key: value for key, value in scan.items() if key not in ("results", "owner")}
+    if scan.get("results"):
+        record["results"] = {
+            key: value for key, value in scan["results"].items() if key not in ("graph", "report_path")
+        }
+    return clean_diagnostics(record)
+
+
+def run_show(args: argparse.Namespace) -> int:
+    from web import app as web_app
+
+    scan = web_app._read_stored_scan(args.scan_id, reconcile=False)
+    if scan is None:
+        print(f"No stored scan with ID {_cell(args.scan_id)}. Run `cli.py history` to list them.", file=sys.stderr)
+        return 1
+    record = _shown_scan(scan)
+    if args.fmt_json:
+        print(json.dumps(record, indent=2, default=str))
+        return 0
+    for label, key in (("ID", "scan_id"), ("Target", "target"), ("Type", "scan_type"), ("Status", "status")):
+        print(f"{label + ':':<11}{_cell(record.get(key)) or '-'}")
+    print(f"{'Started:':<11}{_cell(_fmt_started(record.get('started_at')))}")
+    print(f"{'Completed:':<11}{_cell(_fmt_started(record.get('completed_at')))}")
+    if record.get("error"):
+        print(f"{'Error:':<11}{_cell(record['error'])}")
+    results = record.get("results") or {}
+    if not results:
+        print("\nNo results stored.")
+    for name, value in results.items():
+        print(f"\n[{_cell(name)}]")
+        print(json.dumps(value, indent=2, default=str))
+    return 0
+
+
 def run_watchlist(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     from web import watchlist as wl
 
@@ -643,6 +685,9 @@ def main(argv: Optional[List[str]] = None) -> None:
             sys.exit(run_history(args))
         except OSError:
             parser.exit(1, "Scan history is unavailable. Check directory access.\n")
+
+    if args.command == "show":
+        sys.exit(run_show(args))
 
     if args.command == "watchlist":
         try:
