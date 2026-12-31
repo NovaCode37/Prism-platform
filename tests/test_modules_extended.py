@@ -1588,3 +1588,32 @@ class TestReplyToMismatch:
 
     def test_domain_case_is_ignored(self):
         assert self._flags("Ana <ana@Example.COM>", "ana@example.com") == []
+
+    @pytest.mark.parametrize("sender", [
+        "A <a@example.org> (contact <alias@example.com>)",
+        "(contact <alias@example.com>) A <a@example.org>",
+        "a@example.org (alias@example.com)",
+        "(alias@example.com) a@example.org",
+        "A <a@example.org> (one (two <alias@example.com>) three)",
+        r"A <a@example.org> (one \) <alias@example.com>)",
+        '"A (" <a@example.org> (contact <alias@example.com>)',
+    ])
+    def test_address_in_comment_is_not_the_sender(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    @pytest.mark.parametrize("sender", [
+        '"a@example.com"@example.org',
+        'A <"a@example.com"@example.org>',
+        r'A <"a\"@example.com"@example.org>',
+    ])
+    def test_at_sign_in_quoted_local_part(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    @pytest.mark.parametrize("sender", ['A" <a@example.org>', "A (b <a@example.org>"])
+    def test_unclosed_quote_or_comment_does_not_hide_the_sender(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+
+    def test_first_of_several_senders_is_compared(self):
+        assert self._flags("A <a@example.com>, B <b@example.org>", "a@example.com") == []

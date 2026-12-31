@@ -26,10 +26,32 @@ def _parse_received_ip(line: str) -> Optional[str]:
     return None
 
 
+def _strip_quotes_and_comments(header: str) -> str:
+    kept: List[str] = []
+    comments: List[int] = []  # where each open comment starts in kept, as comments can be nested
+    quote = None
+    for token in re.findall(r'\\.|.', header, re.DOTALL):
+        if quote is not None:
+            if token == '"':
+                del kept[quote:]
+                quote = None
+                continue
+        elif token == '"' and not comments:
+            quote = len(kept)
+        elif token == '(':
+            comments.append(len(kept))
+        elif token == ')' and comments:
+            del kept[comments.pop():]
+            continue
+        kept.append(token)
+    return ''.join(kept)
+
+
 def _address_domain(header: str) -> Optional[str]:
-    # The display name may hold an address of its own, so only the real one counts.
-    angled = re.findall(r'<([^<>]*)>', header)
-    match = re.search(r'@([\w.\-]+)', angled[-1] if angled else header)
+    # Display names, comments and quoted local parts may hold an @ of their own, so only the real address counts.
+    header = _strip_quotes_and_comments(header)
+    angled = re.search(r'<([^<>]*)>', header)
+    match = re.search(r'@([\w.\-]+)', angled.group(1) if angled else header)
     return match.group(1).lower() if match else None
 
 
