@@ -27,7 +27,11 @@ async function request(path: string, method: string, body?: unknown, signal?: Ab
       body: multipart ? body : json ? JSON.stringify(body) : undefined,
     });
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted) {
+      const reason = signal.reason;
+      if (reason instanceof Error) throw reason;
+      throw error;
+    }
     throw new Error(`Cannot reach backend at ${backendLabel()} - is it running?`);
   }
   if (!response.ok) {
@@ -70,8 +74,21 @@ export async function startScan(target: string, scan_type: ScanType, modules: st
   return post('/api/scan', { target, scan_type, modules, force_refresh });
 }
 
-export function getScan(id: string, signal?: AbortSignal): Promise<ScanMeta & { results: ScanResults }> {
-  return get(`/api/scan/${id}`, signal);
+export function getScan(id: string, signal?: AbortSignal, timeoutMs = 10000): Promise<ScanMeta & { results: ScanResults }> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => {
+    controller.abort(new DOMException('Scan read timed out', 'TimeoutError'));
+  }, timeoutMs);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+
+  return get(`/api/scan/${id}`, controller.signal).finally(() => {
+    globalThis.clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  });
 }
 
 export async function scanUrl(url: string): Promise<UrlScanResult> {
