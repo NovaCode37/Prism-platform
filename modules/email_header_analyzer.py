@@ -49,10 +49,12 @@ def _strip_quotes_and_comments(header: str) -> str:
 
 def _address_domain(header: str) -> Optional[str]:
     # Display names, comments and quoted local parts may hold an @ of their own, so only the real address counts.
-    header = _strip_quotes_and_comments(header)
-    angled = re.search(r'<([^<>]*)>', header)
-    match = re.search(r'@([\w.\-]+)', angled.group(1) if angled else header)
-    return match.group(1).lower() if match else None
+    # With several mailboxes, the first one that has an address is used.
+    for mailbox in re.findall(r'(?:<[^<>]*>|[^,;])+', _strip_quotes_and_comments(header)):
+        match = re.search(r'<[^<>]*@([\w.\-]+)', mailbox) or re.search(r'@([\w.\-]+)', mailbox)
+        if match:
+            return match.group(1).lower()
+    return None
 
 
 def _geoip(ip: str) -> Dict:

@@ -1615,5 +1615,25 @@ class TestReplyToMismatch:
     def test_unclosed_quote_or_comment_does_not_hide_the_sender(self, sender):
         assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
 
-    def test_first_of_several_senders_is_compared(self):
-        assert self._flags("A <a@example.com>, B <b@example.org>", "a@example.com") == []
+    @pytest.mark.parametrize("sender", [
+        "A <a@example.org>, B <b@example.com>",
+        "a@example.org, B <b@example.com>",
+        "A <a@example.org>, b@example.com",
+        "a@example.org, b@example.com",
+        "a@example.org (A, B), B <b@example.com>",
+        '"b@example.com, B" <a@example.org>, B <b@example.com>',
+        "Team: a@example.org, B <b@example.com>;",
+    ])
+    def test_first_of_several_senders_is_compared(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    def test_first_of_several_reply_addresses_is_compared(self):
+        reply_to = "a@example.org, B <b@example.com>"
+        assert self._flags("help@example.com", reply_to) == ["REPLY_TO_MISMATCH"]
+        assert self._flags("help@example.org", reply_to) == []
+
+    @pytest.mark.parametrize("sender", ["Doe, Ana <a@example.org>", "a@example.org <Ana>"])
+    def test_malformed_sender_still_gives_its_address(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
