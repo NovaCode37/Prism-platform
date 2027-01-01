@@ -261,6 +261,7 @@
   "results": {
     "partialResults": "Some modules could not return data",
     "noAssessment": "Insufficient data for an assessment",
+    "notSaved": "This result could not be saved to history. Download it now if you need it: it will be lost when the server restarts.",
     "htmlReport": "HTML Report",
     "pdfReport": "PDF Report",
     "jsonReport": "Download JSON",

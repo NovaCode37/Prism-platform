@@ -261,6 +261,7 @@
   "results": {
     "partialResults": "Einige Module konnten keine Daten liefern",
     "noAssessment": "Zu wenige Daten für eine Bewertung",
+    "notSaved": "Dieses Ergebnis konnte nicht im Verlauf gespeichert werden. Laden Sie es jetzt herunter, wenn Sie es brauchen: Nach einem Neustart des Servers geht es verloren.",
     "htmlReport": "HTML-Bericht",
     "pdfReport": "PDF-Bericht",
     "jsonReport": "JSON herunterladen",

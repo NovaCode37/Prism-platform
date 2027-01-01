@@ -128,6 +128,7 @@
   "results": {
     "partialResults": "Algunos módulos no pudieron obtener datos",
     "noAssessment": "No hay suficientes datos para una evaluación",
+    "notSaved": "No se pudo guardar este resultado en el historial. Descárguelo ahora si lo necesita: se perderá cuando se reinicie el servidor.",
     "htmlReport": "Informe HTML", "pdfReport": "Informe PDF", "jsonReport": "Descargar JSON",
     "csvReport": "Descargar CSV", "mdReport": "Descargar Markdown", "copyCurl": "Copiar como cURL", "scanAnother": "Escanear otro",
     "github": { "repositoriesScanned": "Repositorios analizados", "notChecked": "no comprobado", "commitEmailsNotChecked": "Los correos de commits no se comprobaron",
