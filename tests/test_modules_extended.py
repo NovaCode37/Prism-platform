@@ -1691,3 +1691,74 @@ class TestExtraToolsStatuses:
 
         assert result["status"] == "error"
         assert result["error"] == "site request failed"
+
+
+class TestReplyToMismatch:
+    @staticmethod
+    def _flags(sender, reply_to):
+        from modules.email_header_analyzer import analyze_headers
+        result = analyze_headers(f"From: {sender}\nReply-To: {reply_to}\n")
+        return [f["type"] for f in result["spoofing_flags"]]
+
+    def test_address_in_display_name_is_not_the_sender(self):
+        flags = self._flags('"service@example.com" <a@example.net>', "help@example.com")
+        assert flags == ["REPLY_TO_MISMATCH"]
+
+    def test_unquoted_address_in_display_name(self):
+        flags = self._flags("service@example.com <a@example.net>", "help@example.com")
+        assert flags == ["REPLY_TO_MISMATCH"]
+
+    def test_display_name_does_not_create_a_mismatch(self):
+        assert self._flags('"ana@example.org" <ana@example.com>', "ana@example.com") == []
+
+    def test_domain_case_is_ignored(self):
+        assert self._flags("Ana <ana@Example.COM>", "ana@example.com") == []
+
+    @pytest.mark.parametrize("sender", [
+        "A <a@example.org> (contact <alias@example.com>)",
+        "(contact <alias@example.com>) A <a@example.org>",
+        "a@example.org (alias@example.com)",
+        "(alias@example.com) a@example.org",
+        "A <a@example.org> (one (two <alias@example.com>) three)",
+        r"A <a@example.org> (one \) <alias@example.com>)",
+        '"A (" <a@example.org> (contact <alias@example.com>)',
+    ])
+    def test_address_in_comment_is_not_the_sender(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    @pytest.mark.parametrize("sender", [
+        '"a@example.com"@example.org',
+        'A <"a@example.com"@example.org>',
+        r'A <"a\"@example.com"@example.org>',
+    ])
+    def test_at_sign_in_quoted_local_part(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    @pytest.mark.parametrize("sender", ['A" <a@example.org>', "A (b <a@example.org>"])
+    def test_unclosed_quote_or_comment_does_not_hide_the_sender(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+
+    @pytest.mark.parametrize("sender", [
+        "A <a@example.org>, B <b@example.com>",
+        "a@example.org, B <b@example.com>",
+        "A <a@example.org>, b@example.com",
+        "a@example.org, b@example.com",
+        "a@example.org (A, B), B <b@example.com>",
+        '"b@example.com, B" <a@example.org>, B <b@example.com>',
+        "Team: a@example.org, B <b@example.com>;",
+    ])
+    def test_first_of_several_senders_is_compared(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
+
+    def test_first_of_several_reply_addresses_is_compared(self):
+        reply_to = "a@example.org, B <b@example.com>"
+        assert self._flags("help@example.com", reply_to) == ["REPLY_TO_MISMATCH"]
+        assert self._flags("help@example.org", reply_to) == []
+
+    @pytest.mark.parametrize("sender", ["Doe, Ana <a@example.org>", "a@example.org <Ana>"])
+    def test_malformed_sender_still_gives_its_address(self, sender):
+        assert self._flags(sender, "help@example.com") == ["REPLY_TO_MISMATCH"]
+        assert self._flags(sender, "help@example.org") == []
