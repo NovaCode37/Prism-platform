@@ -49,6 +49,39 @@ def test_error_and_late_result_keep_last_successful_run(wl):
     assert wl.record_run(wid, {"value": "c"})["removed"] == ["value=a"]
 
 
+TIMEOUT_SHAPES = [
+    {"status": "error", "error": "timeout"},
+    {"error": "The provider timed out. Try again later."},
+    {"target": "example.com", "data": None, "error": "timeout"},
+]
+
+
+@pytest.mark.parametrize("timeout", TIMEOUT_SHAPES)
+def test_module_timeout_and_recovery_keep_its_values(wl, timeout):
+    wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
+    wl.record_run(wid, {"a": {"label": "alpha"}, "b": {"ports": [80]}})
+    during = wl.record_run(wid, {"a": timeout, "b": {"ports": [80, 443]}})
+    assert (during["added"], during["removed"]) == (["b.ports[]=443"], [])
+    assert wl.record_run(wid, {"a": {"label": "alpha"}, "b": {"ports": [80, 443]}}) is None
+    assert wl.get_watchlist(wid)["run_count"] == 3
+
+
+def test_module_recovery_that_removed_a_field_still_alerts(wl):
+    wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
+    wl.record_run(wid, {"a": {"label": "alpha", "kind": "x"}, "b": {"ports": [80]}})
+    assert wl.record_run(wid, {"a": TIMEOUT_SHAPES[0], "b": {"ports": [80]}}) is None
+    after = wl.record_run(wid, {"a": {"kind": "x"}, "b": {"ports": [80]}})
+    assert (after["added"], after["removed"]) == ([], ["a.label=alpha"])
+
+
+def test_module_error_with_data_is_still_compared(wl):
+    wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
+    wl.record_run(wid, {"a": {"label": "alpha"}})
+    partial = wl.record_run(wid, {"a": {"label": "beta", "error": "one source failed"}})
+    assert partial["added"] == ["a.error=one source failed", "a.label=beta"]
+    assert partial["removed"] == ["a.label=alpha"]
+
+
 def test_failed_write_preserves_previous_snapshot(wl, tmp_path, monkeypatch):
     wid = wl.create_watchlist("alice", "example.com", "domain", [], 24)["id"]
 
