@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
-NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "").strip() or "https://node.somenano.com/proxy"
+NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "").strip() or "https://rainstorm.city/api"
 _NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
 _NANO_INDEX = {c: i for i, c in enumerate(_NANO_ALPHABET)}
 _NANO_RAW = Decimal(10) ** 30
