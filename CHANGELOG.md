@@ -8,14 +8,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+---
+
+## [2.15.0] — 2027-01-01
+
 ### Added
+- `python cli.py show <scan_id>` reads a saved dashboard or API scan without rerunning it. Find the ID with `python cli.py history` and add `--json` to `show` for scripts (#601).
+- Crypto Lookup supports Nano (XNO), including legacy `xrb_` addresses. It reports balances and receivable amounts separately. Set `NANO_RPC_URL` to use your own node instead of the default public Rainstorm City endpoint (#574).
+- DarkEye checks email and domain exposure through HaveIBeenRansom and Breach House. Each service requires its own key. Both are off by default, and a failure in one service preserves results from the other (#568).
 - Opt in to [one direct HTTPS retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendor lookups, CoinGecko prices and AI when the configured proxy connection fails. The default keeps the proxy route.
 
 ### Fixed
+- If a completed scan cannot be saved to history, the dashboard warns you to download it while it is still in memory. The previous file stays intact (#597).
+- Watchlist CSV exports keep all five columns when timestamps or values contain commas, double quotes or line breaks (#594).
 - When the local server lacks Maigret, the dashboard marks it unavailable and excludes it from automatic selections. Censys stays available for IP addresses and is excluded from automatic domain checks.
 - Phone results retain successful validation on refresh even if the optional reverse lookup fails. The failure shows a short reason without exposing the phone number or request URL.
 - AI summary and chat use Nemotron 3.5 Lightning (free) on OpenRouter and GPT-OSS 20B on Groq by default. Explicit model settings still take precedence. Text parts are accepted, and empty replies now distinguish missing choices from an exhausted completion budget.
 - HTTPS proxy failures now use the underlying connection error. Port 443 and numbers in the request URL could be mistaken for HTTP refusals, preventing the configured retry.
+
+### Dependencies
+- Updated the frontend development dependencies minimatch to 11.0.31, ws to 8.23.4 and js-yaml to 4.3.3 (#600, #602, #603).
+
+### Upgrade notes
+- The 2.14 release Compose volumes are unchanged. Back up the volumes, keep your Compose project name and set `PRISM_IMAGE_TAG=2.15.0` in your existing `.env`. See the [Docker upgrade and rollback guide](docs/DOCKER_UPGRADE.md).
+
+[Full comparison with 2.14.0](https://github.com/NovaCode37/Prism-platform/compare/v2.14.0...v2.15.0)
 
 ---
 

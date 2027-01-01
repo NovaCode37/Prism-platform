@@ -1,11 +1,12 @@
-# PRISM 2.14.0 on Docker
+# PRISM 2.15.0 on Docker
 
-The [release Compose file](https://github.com/NovaCode37/Prism-platform/releases/download/v2.14.0/docker-compose.release.yml) uses `ghcr.io/novacode37/prism-platform:2.14.0` for Linux AMD64 or ARM64. It serves the dashboard and API on `127.0.0.1:8080`. Use a recent Docker Compose v2 with `--wait`. Run the following commands in a Linux shell.
+The [release Compose file](https://github.com/NovaCode37/Prism-platform/releases/download/v2.15.0/docker-compose.release.yml) uses `ghcr.io/novacode37/prism-platform:2.15.0` for Linux AMD64 or ARM64. It serves the dashboard and API on `127.0.0.1:8080`. Use a recent Docker Compose v2 with `--wait`. Run the following commands in a Linux shell.
 
 ## Choose the installation path
 
-- **Existing container** — read the migration section before replacing it. Keep your original `.env`, network, routing, ports and Compose project name. If your deployment already manages volumes, you can change only the image reference in your own stack.
-- **New installation** — save the release Compose file and [prism.env.example](https://github.com/NovaCode37/Prism-platform/releases/download/v2.14.0/prism.env.example) in a new directory. Copy the example to `.env` and review [access settings](https://github.com/NovaCode37/Prism-platform/blob/v2.14.0/docs/CONFIGURATION.md#api-keys-and-anonymous-mode). The example allows anonymous access. Keep it local until access controls are in place. Continue with “Start and verify”.
+- **Upgrading from the 2.14 release Compose file** — back up your volumes and keep your existing directory, Compose project name and `.env`. Set `PRISM_IMAGE_TAG=2.15.0` in that file and go to [Start and verify](#start-and-verify). The volume layout is unchanged.
+- **Older or custom container** — read the migration section before replacing it. Keep your original `.env`, network, routing, ports and Compose project name. If your deployment already manages volumes, you can change only the image reference in your own stack.
+- **New installation** — save the release Compose file and [prism.env.example](https://github.com/NovaCode37/Prism-platform/releases/download/v2.15.0/prism.env.example) in a new directory. Copy the example to `.env` and review [access settings](https://github.com/NovaCode37/Prism-platform/blob/v2.15.0/docs/CONFIGURATION.md#api-keys-and-anonymous-mode). The example allows anonymous access. Keep it local until access controls are in place. Continue with “Start and verify”.
 - **Existing demo or custom frontend path** — keep the demo file for read-only sample data. A frontend mounted below a path such as `/prism` still needs the source build with its matching `NEXT_PUBLIC_BASE_PATH`.
 
 The default listener works with a reverse proxy on the same host. For another port set `PRISM_PORT` in `.env`. To change the host interface set `PRISM_BIND_IP`. For a containerized proxy keep the shared Docker network and route to `osint:8080`. Keep any optional services such as Ollama in your existing stack.
@@ -61,7 +62,7 @@ curl -fsS http://127.0.0.1:8080/healthz
 curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-Use the configured host and port if you changed the listener or restrict allowed hosts. Confirm the API reports `2.14.0`, then open the dashboard and check history, schedules and exports with the original user credentials.
+Use the configured host and port if you changed the listener or restrict allowed hosts. Confirm the API reports `2.15.0`, then open the dashboard and check history, schedules and exports with the original user credentials.
 
 ## Subsequent upgrades and rollback
 

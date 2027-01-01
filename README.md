@@ -9,7 +9,7 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 **[Live Demo](https://getprism.su)** · **[Docker Quick Start](#docker-recommended)** · **[Configuration](docs/CONFIGURATION.md)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Security](SECURITY.md)** · **[Changelog](CHANGELOG.md)** · **[FAQ](#faq)**
 
 [![CI](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.14.0-7c5cfc?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.15.0-7c5cfc?style=flat-square)](CHANGELOG.md)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-getprism.su-7c5cfc?style=flat-square&logo=firefox)](https://getprism.su)
 [![Firefox Add-on](https://img.shields.io/amo/v/prism-osint?style=flat-square&logo=firefoxbrowser&logoColor=white&label=Firefox%20Add-on&color=ff7139)](https://addons.mozilla.org/en-US/firefox/addon/prism-osint/)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
@@ -246,7 +246,7 @@ Nothing to clone and nothing to build:
 docker run -p 8080:8080 -e ALLOW_ANON_API=true ghcr.io/novacode37/prism-platform:latest
 ```
 
-Images are published for `linux/amd64` and `linux/arm64`. Pin `2.14.0` for repeatable deployments, use `2.14` for patch updates, or use `latest` for the newest release. Manual builds from `main` use `edge`.
+Images are published for `linux/amd64` and `linux/arm64`. Pin `2.15.0` for repeatable deployments, use `2.15` for patch updates, or use `latest` for the newest release. Manual builds from `main` use `edge`.
 
 For a persistent installation, use [docker-compose.release.yml](docker-compose.release.yml) with your own `.env`. It pulls the published image and listens on `127.0.0.1:8080` by default. **Upgrading an existing host?** Follow the [backup and migration guide](docs/DOCKER_UPGRADE.md) before recreating your container. Older versions could keep history and schedules inside the container.
 

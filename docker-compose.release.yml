@@ -1,7 +1,7 @@
 # Use the published image with the same project name and volumes across upgrades.
 services:
   osint:
-    image: ${PRISM_IMAGE_REPOSITORY:-ghcr.io/novacode37/prism-platform}:${PRISM_IMAGE_TAG:-2.14.0}
+    image: ${PRISM_IMAGE_REPOSITORY:-ghcr.io/novacode37/prism-platform}:${PRISM_IMAGE_TAG:-2.15.0}
     env_file:
       - .env
     ports:
