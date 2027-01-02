@@ -311,6 +311,79 @@ def test_ip_lookup_with_key(with_key):
     assert [d["in_compromised_feed"] for d in lookup["domains"]] == [False, True, None]
 
 
+@pytest.mark.parametrize("domains", [
+    4, "example.com", True, None, {"domain": "example.com"},
+    [{"domain": {"name": "synthetic.invalid"}}], [{"domain": ""}, {"domain": "  "}, {}, "example.com", None],
+])
+def test_malformed_ip_lookup_keeps_the_feed_check(with_key, capsys, domains):
+    fake_get, _ = _by_method({
+        "compromised-check": FakeResponse(200, LISTED_IP),
+        "lookup-ip": FakeResponse(200, {**LOOKUP_IP, "domains": domains}),
+    })
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        result = NetAPILookup().search_ip("203.0.113.7")
+
+    assert result["status"] == "ok"
+    assert result["listed_now"] is True
+    assert result["lookup"] is None
+    assert result["lookup_error"] == "NetAPI lookup-ip returned no valid domain list"
+    NetAPILookup().print_result(result)
+    assert "Listed in the compromised feed now" in capsys.readouterr().out
+
+
+def test_ip_lookup_without_domains_is_no_error(with_key):
+    fake_get, _ = _by_method({
+        "compromised-check": FakeResponse(200, LISTED_IP),
+        "lookup-ip": FakeResponse(200, {"found": False, "total": 0, "network": None, "domains": []}),
+    })
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        result = NetAPILookup().search_ip("203.0.113.7")
+
+    assert result["lookup"]["domains"] == []
+    assert result["lookup_error"] is None
+
+
+def test_ip_lookup_keeps_the_valid_rows(with_key):
+    rows = [{"domain": {"name": "synthetic.invalid"}}, {"domain": "example.com", "registrar": {"name": "x"}},
+            7, {"domain": None}, {"domain": "example.net", "in_compromised_feed": "false"}]
+    fake_get, _ = _by_method({
+        "compromised-check": FakeResponse(200, LISTED_IP),
+        "lookup-ip": FakeResponse(200, {**LOOKUP_IP, "domains": rows}),
+    })
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        result = NetAPILookup().search_ip("203.0.113.7")
+
+    assert result["lookup_error"] is None
+    assert result["lookup"]["domains"] == [
+        {"domain": "example.com", "registrar": None, "top1m_rank": None, "in_compromised_feed": None},
+        {"domain": "example.net", "registrar": None, "top1m_rank": None, "in_compromised_feed": None},
+    ]
+
+
+def test_nested_objects_never_reach_the_card(with_key):
+    nested = {"name": "synthetic.invalid"}
+    fake_get, _ = _by_method({
+        "compromised-check": FakeResponse(200, {
+            **LISTED_DOMAIN, "matched_value": nested, "first_seen": nested, "last_seen": [nested],
+            "block_reason": nested, "threat_type": nested, "registrar": {"name": nested},
+        }),
+        "domain-rank": FakeResponse(200, {**RANK, "rank_in_tld": nested, "snapshot_date": nested}),
+        "lookup-domain": FakeResponse(200, {
+            "found": True, "registrar": {"name": nested}, "registered_on": nested, "expires_on": nested,
+            "ip": nested, "ip_country": nested, "network": {"asn": nested, "name": nested},
+            "dns": [nested, "ns1.example.net"], "dns_provider": {"name": nested}, "ip_domains": nested,
+        }),
+    })
+    with patch("modules.netapi.requests.get", side_effect=fake_get):
+        result = NetAPILookup().search_domain("example.com")
+
+    assert result["status"] == "ok"
+    assert result["listed_now"] is True
+    assert result["rank"] == 11
+    assert result["lookup"]["dns"] == ["ns1.example.net"]
+    assert "synthetic.invalid" not in repr(result)
+
+
 def test_ipv6_skips_the_ipv4_only_lookup(with_key):
     fake_get, calls = _by_method({"compromised-check": FakeResponse(200, CLEAN_DOMAIN)})
     with patch("modules.netapi.requests.get", side_effect=fake_get):

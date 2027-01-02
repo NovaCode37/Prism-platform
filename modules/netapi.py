@@ -120,6 +120,16 @@ class NetAPILookup:
             "error": None,
         }
 
+    # Every value below is shown in the card, which cannot render a nested
+    # object. A field of the wrong type is dropped, the others stay.
+    @staticmethod
+    def _text(value: Any) -> Optional[str]:
+        return value if isinstance(value, str) and value.strip() else None
+
+    @staticmethod
+    def _number(value: Any) -> Optional[int]:
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
     def _compromised(self, value: str, result: Dict[str, Any]) -> bool:
         data, status, reason = self._get("compromised-check", {"value": value})
         if data is None:
@@ -136,12 +146,12 @@ class NetAPILookup:
         result.update({
             "listed_now": listed_now,
             "listed_ever": listed_ever,
-            "matched_value": data.get("matched_value"),
-            "first_seen": data.get("first_seen"),
-            "last_seen": data.get("last_seen"),
-            "block_reason": data.get("block_reason"),
-            "threat_type": data.get("threat_type"),
-            "registrar": registrar.get("name") if isinstance(registrar, dict) else None,
+            "matched_value": self._text(data.get("matched_value")),
+            "first_seen": self._text(data.get("first_seen")),
+            "last_seen": self._text(data.get("last_seen")),
+            "block_reason": self._text(data.get("block_reason")),
+            "threat_type": self._text(data.get("threat_type")),
+            "registrar": self._text(registrar.get("name")) if isinstance(registrar, dict) else None,
         })
         return True
 
@@ -157,47 +167,53 @@ class NetAPILookup:
             return
         result["in_top_1m"] = in_top_1m
         result["rank"] = rank if ranked else None
-        result["rank_in_tld"] = data.get("rank_in_tld")
-        result["rank_snapshot"] = data.get("snapshot_date")
+        result["rank_in_tld"] = self._number(data.get("rank_in_tld"))
+        result["rank_snapshot"] = self._text(data.get("snapshot_date"))
 
-    @staticmethod
-    def _domain_lookup(data: Dict[str, Any]) -> Dict[str, Any]:
+    def _domain_lookup(self, data: Dict[str, Any]) -> Dict[str, Any]:
         network = data.get("network") if isinstance(data.get("network"), dict) else {}
         provider = data.get("dns_provider") if isinstance(data.get("dns_provider"), dict) else {}
         registrar = data.get("registrar") if isinstance(data.get("registrar"), dict) else {}
-        ip_domains = data.get("ip_domains")
+        dns = data.get("dns") if isinstance(data.get("dns"), list) else []
         return {
             "found": data.get("found") is True,
-            "registrar": registrar.get("name"),
-            "registered_on": data.get("registered_on"),
-            "expires_on": data.get("expires_on"),
-            "ip": data.get("ip"),
-            "ip_country": data.get("ip_country"),
-            "asn": network.get("asn"),
-            "network": network.get("name"),
-            "dns": data.get("dns") if isinstance(data.get("dns"), list) else [],
-            "dns_provider": provider.get("name"),
-            "ip_domains": ip_domains if isinstance(ip_domains, int) else None,
+            "registrar": self._text(registrar.get("name")),
+            "registered_on": self._text(data.get("registered_on")),
+            "expires_on": self._text(data.get("expires_on")),
+            "ip": self._text(data.get("ip")),
+            "ip_country": self._text(data.get("ip_country")),
+            "asn": self._number(network.get("asn")),
+            "network": self._text(network.get("name")),
+            "dns": [name for name in dns if self._text(name)],
+            "dns_provider": self._text(provider.get("name")),
+            "ip_domains": self._number(data.get("ip_domains")),
         }
 
-    def _ip_lookup(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def _ip_lookup(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The lookup of an IP address, or None when its domain list is malformed."""
+        rows = data.get("domains")
+        if not isinstance(rows, list):
+            return None
         network = data.get("network") if isinstance(data.get("network"), dict) else {}
         domains: List[Dict[str, Any]] = []
-        for entry in data.get("domains") or []:
-            if isinstance(entry, dict) and entry.get("domain"):
-                flag = entry.get("in_compromised_feed")
-                domains.append({
-                    "domain": entry.get("domain"),
-                    "registrar": entry.get("registrar"),
-                    "top1m_rank": entry.get("top1m_rank"),
-                    "in_compromised_feed": flag if isinstance(flag, bool) else None,
-                })
+        for entry in rows:
+            if not isinstance(entry, dict) or not self._text(entry.get("domain")):
+                continue
+            flag = entry.get("in_compromised_feed")
+            domains.append({
+                "domain": entry["domain"],
+                "registrar": self._text(entry.get("registrar")),
+                "top1m_rank": self._number(entry.get("top1m_rank")),
+                "in_compromised_feed": flag if isinstance(flag, bool) else None,
+            })
+        if rows and not domains:
+            return None
         return {
             "found": data.get("found") is True,
-            "total": data.get("total"),
-            "asn": network.get("asn"),
-            "network": network.get("name"),
-            "country": data.get("country"),
+            "total": self._number(data.get("total")),
+            "asn": self._number(network.get("asn")),
+            "network": self._text(network.get("name")),
+            "country": self._text(data.get("country")),
             "domains": domains[: self.MAX_IP_DOMAINS],
         }
 
@@ -240,6 +256,8 @@ class NetAPILookup:
                 result["lookup_error"] = reason
             else:
                 result["lookup"] = self._ip_lookup(data)
+                if result["lookup"] is None:
+                    result["lookup_error"] = "NetAPI lookup-ip returned no valid domain list"
 
         result["status"] = OK
         return result
