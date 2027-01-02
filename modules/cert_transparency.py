@@ -26,6 +26,7 @@ class CertTransparency:
             proxies = get_proxies()
             response = get_with_retry(
                 self.BASE_URL,
+                retry_rate_limited=True,
                 params = {"q": f"%.{domain}", "output": "json", "deduplicate": "Y"},
                 timeout=30,
                 headers={"User-Agent": USER_AGENT},

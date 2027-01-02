@@ -3,8 +3,7 @@ import re
 import socket
 from email import message_from_string
 from typing import Dict, Any, List, Optional
-import requests
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 
 def _reverse_dns(ip: str) -> Optional[str]:
@@ -30,8 +29,9 @@ def _parse_received_ip(line: str) -> Optional[str]:
 def _geoip(ip: str) -> Dict:
     try:
         proxies = get_proxies()  
-        r = requests.get(
+        r = get_with_retry(
             f'https://ipinfo.io/{ip}/json',
+            service_lookup=True,
             timeout=6,
             proxies=proxies,  
         )

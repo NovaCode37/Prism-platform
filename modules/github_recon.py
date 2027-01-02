@@ -1,11 +1,10 @@
 import os
-import requests
 from typing import Dict, Any, List, Optional, Tuple
 import sys
 sys.path.append('..')
 from config import Colors, USER_AGENT
 from modules.module_status import annotate, print_status_notice, OK, RATE_LIMITED, ERROR
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 
@@ -47,7 +46,7 @@ class GitHubRecon:
 
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.BASE_URL}/users/{username}",
                 headers=self._headers(),
                 timeout=15,
@@ -121,7 +120,7 @@ class GitHubRecon:
     def _get_repos(self, username: str) -> Tuple[Optional[List[Dict[str, Any]]], Optional[Tuple[str, str]]]:
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.BASE_URL}/users/{username}/repos",
                 headers=self._headers(),
                 params={"per_page": 100, "sort": "pushed"},
@@ -138,7 +137,7 @@ class GitHubRecon:
         emails: List[str] = []
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"{self.BASE_URL}/users/{username}/events/public",
                 headers=self._headers(),
                 timeout=15,

@@ -1,7 +1,9 @@
 import type { ScanType } from './types';
 
-export function normalizeScanTarget(value: string): string {
+export function normalizeScanTarget(value: string, type?: ScanType): string {
   let normalized = value.trim();
+  if (type === 'username') return normalized.replace(/^@/, '');
+  if (normalized.startsWith('@')) return normalized;
 
   if (normalized.toLowerCase().startsWith('mailto:')) {
     normalized = normalized.slice(7).trim();
@@ -11,17 +13,14 @@ export function normalizeScanTarget(value: string): string {
     }
   }
 
-  const schemeSep = normalized.indexOf('://');
-  if (schemeSep !== -1) {
-    const scheme = normalized.slice(0, schemeSep).toLowerCase();
-    if (scheme === 'http' || scheme === 'https') {
-      const afterScheme = normalized.slice(schemeSep + 3);
-      const pathMatch = afterScheme.match(/^([^/?#]+)/);
-      if (pathMatch) {
-        normalized = pathMatch[1];
-      } else {
-        normalized = afterScheme;
-      }
+  if (normalized.includes('://') || normalized.startsWith('[')) {
+    try {
+      const url = new URL(normalized.startsWith('[') ? 'https://' + normalized : normalized);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+          normalized.includes('\\') || url.port === '0') return '';
+      return url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    } catch {
+      return '';
     }
   }
 
@@ -50,7 +49,11 @@ export function normalizeScanTarget(value: string): string {
 export function detectScanType(value: string): ScanType {
   const s = normalizeScanTarget(value);
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) return 'email';
-  if (/^([0-9a-fA-F]{1,4}:){1,7}[0-9a-fA-F]{1,4}$/.test(s) || /^::[0-9a-fA-F]{0,4}$/.test(s) || /^[0-9a-fA-F:]+:[0-9a-fA-F:]+$/.test(s)) return 'ip';
+  if (s.includes(':')) {
+    try {
+      if (new URL('http://[' + s + ']/').hostname.startsWith('[')) return 'ip';
+    } catch { /* Not an IPv6 literal. */ }
+  }
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(s)) return 'ip';
   if (/^\+?[\d][\d\s().-]{6,}$/.test(s)) return 'phone';
   if (s.startsWith('@')) return 'username';

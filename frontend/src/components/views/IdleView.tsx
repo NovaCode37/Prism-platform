@@ -1,11 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FileText, Mail, Bitcoin, QrCode, ChevronRight, Globe, User, Phone, Shield, Database, Zap, Eye, Activity, Network, Hash, Binary, KeyRound, Search, Loader2 } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
-import { getPrismDemoMode } from '@/lib/prism-config';
+import { getPrismDemoMode, isModuleUnavailable } from '@/lib/prism-config';
 import { detectScanType, normalizeScanTarget } from '@/lib/scan-target';
 import { Logo } from '../Logo';
-import { MODULE_MAP } from '../Sidebar';
+import { availableModules } from '../Sidebar';
 import type { ToolMode, ScanType } from '@/lib/types';
 
 const TOOL_IDS = ['metadata', 'headers', 'crypto', 'qr', 'mac', 'subnet', 'hash', 'encoder', 'jwt'] as const;
@@ -35,6 +35,7 @@ const TARGETS = [
 ];
 
 const statValues = [22, 12, 5, 0];
+const subscribeToMount = () => () => {};
 
 interface Props {
   onTool: (mode: ToolMode) => void;
@@ -45,6 +46,7 @@ interface Props {
 export function IdleView({ onTool, onScan, isStarting = false }: Props) {
   const { t } = useTranslations();
   const demoMode = getPrismDemoMode();
+  const noMaigret = useSyncExternalStore(subscribeToMount, () => isModuleUnavailable('maigret'), () => false);
   const [targetIdx, setTargetIdx] = useState(0);
   const [displayed, setDisplayed] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -56,7 +58,7 @@ export function IdleView({ onTool, onScan, isStarting = false }: Props) {
     const target = normalizeScanTarget(query);
     if (!target) return;
     const type = detectScanType(target);
-    onScan(target, type, MODULE_MAP[type]);
+    onScan(target, type, availableModules(type));
   };
 
   useEffect(() => {
@@ -160,8 +162,14 @@ export function IdleView({ onTool, onScan, isStarting = false }: Props) {
               {capKey === 'username' && <Shield size={10} className="text-blue shrink-0 opacity-80" />}
               <div className="text-[10px] font-bold text-blue uppercase tracking-wider">{t(`idle.caps.${capKey}.title`)}</div>
             </div>
-            <div className="text-[11px] text-text-3 leading-relaxed">{t(`idle.caps.${capKey}.item1`)}</div>
-            <div className="text-[11px] text-text-3 leading-relaxed">{t(`idle.caps.${capKey}.item2`)}</div>
+            <div className="text-[11px] text-text-3 leading-relaxed">
+              {capKey === 'username' && noMaigret ? t('sidebar.modules.blackbird') : t(`idle.caps.${capKey}.item1`)}
+            </div>
+            <div className="text-[11px] text-text-3 leading-relaxed">
+              {capKey === 'username' && noMaigret
+                ? `${t('sidebar.modules.maigret')} · ${t('sidebar.moduleUnavailable')}`
+                : t(`idle.caps.${capKey}.item2`)}
+            </div>
             {capKey !== 'phone' && <div className="text-[11px] text-text-3 leading-relaxed">{t(`idle.caps.${capKey}.item3`)}</div>}
           </div>
         ))}

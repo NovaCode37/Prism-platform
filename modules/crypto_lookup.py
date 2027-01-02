@@ -1,13 +1,49 @@
+import hashlib
+import os
 import re
 import requests
 import time
 import threading
-from typing import Dict, Any
-from modules import get_proxies
+from decimal import Decimal, localcontext
+from typing import Any, Dict, Optional
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
+
+NANO_RPC_URL = os.environ.get("NANO_RPC_URL", "").strip() or "https://rainstorm.city/api"
+_NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
+_NANO_INDEX = {c: i for i, c in enumerate(_NANO_ALPHABET)}
+_NANO_RAW = Decimal(10) ** 30
+_NANO_MAX_RAW = 2 ** 128 - 1
+_NANO_RAW_RE = re.compile(r"[0-9]{1,39}")
+
+
+def _parse_nano_raw(value: Any) -> Optional[int]:
+    """Return a raw Nano amount as an int, or None if it is not a valid amount.
+
+    The node RPC encodes amounts as decimal strings of raw (10^30 raw = 1 XNO),
+    bounded by the 128-bit supply. Anything else (missing, non-string, signed,
+    fractional, non-finite, out of range) is rejected rather than read as zero.
+    """
+    if not isinstance(value, str) or not _NANO_RAW_RE.fullmatch(value):
+        return None
+    amount = int(value)
+    if amount > _NANO_MAX_RAW:
+        return None
+    return amount
 
 
 class CryptoLookup:
+
+    @staticmethod
+    def _nano_checksum_ok(address: str) -> bool:
+        body = address.split("_", 1)[1]
+        if len(body) != 60 or body[0] not in "13":
+            return False
+        bits = "".join(format(_NANO_INDEX[c], "05b") for c in body)
+        public_key = int(bits[4:260], 2).to_bytes(32, "big")
+        checksum = int(bits[260:300], 2).to_bytes(5, "big")
+        digest = hashlib.blake2b(public_key, digest_size=5).digest()[::-1]
+        return digest == checksum
 
     def detect_type(self, address: str) -> str:
         address = address.strip()
@@ -19,6 +55,9 @@ class CryptoLookup:
             return "ethereum"
         if re.match(r'^[LM][a-zA-Z0-9]{26,33}$', address):
             return "litecoin"
+        if re.match(r'^(nano|xrb)_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$', address):
+            if self._nano_checksum_ok(address):
+                return "nano"
         return "unknown"
 
     _prices_cache = None
@@ -43,8 +82,9 @@ class CryptoLookup:
 
             try:
                 proxies = get_proxies()
-                r = requests.get(
-                    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin&vs_currencies=usd",
+                r = get_with_retry(
+                    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,litecoin,nano&vs_currencies=usd",
+                    service_lookup=True,
                     timeout=6,
                     proxies=proxies,
                 )
@@ -54,6 +94,7 @@ class CryptoLookup:
                         "bitcoin": data.get("bitcoin", {}).get("usd", 0.0),
                         "ethereum": data.get("ethereum", {}).get("usd", 0.0),
                         "litecoin": data.get("litecoin", {}).get("usd", 0.0),
+                        "nano": data.get("nano", {}).get("usd", 0.0),
                     }
                     CryptoLookup._prices_error = None
                     CryptoLookup._prices_status = OK
@@ -99,7 +140,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://blockchain.info/rawaddr/{address}?limit=0",
                 timeout=12,
                 proxies=proxies,
@@ -137,7 +178,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.ethplorer.io/getAddressInfo/{address}?apiKey=freekey",
                 timeout=12,
                 proxies=proxies,
@@ -173,7 +214,7 @@ class CryptoLookup:
         }
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.blockcypher.com/v1/ltc/main/addrs/{address}/balance",
                 timeout=12,
                 proxies=proxies,
@@ -197,6 +238,58 @@ class CryptoLookup:
         except Exception as e:
             return annotate(result, ERROR, str(e))
 
+    def lookup_nano(self, address: str) -> Dict[str, Any]:
+        result = {
+            "address": address,
+            "type": "Nano (XNO)",
+            "balance": None,
+            "balance_usd": None,
+            "receivable": None,
+            "total_received": None,
+            "total_sent": None,
+            "tx_count": None,
+            "explorer_url": f"https://nanexplorer.com/nano/accounts/{address}",
+            "error": None,
+        }
+        try:
+            proxies = get_proxies()
+            r = requests.post(
+                NANO_RPC_URL,
+                json={"action": "account_balance", "account": address},
+                timeout=12,
+                proxies=proxies,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if not isinstance(data, dict):
+                    return annotate(result, ERROR, "Nano RPC returned an unexpected response")
+                if data.get("error"):
+                    return annotate(result, ERROR, str(data["error"]))
+                balance_raw = _parse_nano_raw(data.get("balance"))
+                if balance_raw is None:
+                    return annotate(result, ERROR, "Nano RPC response has no valid balance")
+                receivable_raw = _parse_nano_raw(data.get("receivable", data.get("pending")))
+                with localcontext() as ctx:
+                    ctx.prec = 80
+                    balance_xno = Decimal(balance_raw) / _NANO_RAW
+                    result["balance"] = f"{balance_xno:.30f} XNO"
+                    if receivable_raw is None:
+                        result["receivable_unavailable"] = "Nano RPC response has no valid receivable amount"
+                    else:
+                        receivable_xno = Decimal(receivable_raw) / _NANO_RAW
+                        result["receivable"] = f"{receivable_xno:.30f} XNO"
+                    price = self._get_price("nano")
+                    if price:
+                        balance_usd = balance_xno * Decimal(str(price))
+                        result["balance_usd"] = f"${balance_usd:,.2f}"
+                return self._annotate_price_status(result)
+            if r.status_code == 429:
+                return annotate(result, RATE_LIMITED, "Nano RPC rate limit reached")
+            else:
+                return annotate(result, ERROR, f"API returned HTTP {r.status_code}")
+        except Exception as e:
+            return annotate(result, ERROR, str(e))
+
     def lookup(self, address: str) -> Dict[str, Any]:
         address = address.strip()
         crypto_type = self.detect_type(address)
@@ -206,9 +299,11 @@ class CryptoLookup:
             return self.lookup_ethereum(address)
         elif crypto_type == "litecoin":
             return self.lookup_litecoin(address)
+        elif crypto_type == "nano":
+            return self.lookup_nano(address)
         else:
             return annotate(
                 {"address": address, "type": "unknown"},
                 ERROR,
-                "Unrecognised address format. Supported: Bitcoin (1.../3.../bc1...), Ethereum (0x...)",
+                "Unrecognised address format. Supported: Bitcoin (1.../3.../bc1...), Ethereum (0x...), Litecoin (L.../M...), Nano (nano_.../xrb_...)",
             )

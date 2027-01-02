@@ -464,6 +464,7 @@ const TABS = [
   { id: 'gravatar', label: 'Gravatar', icon: UserCircle },
   { id: 'hudsonrock', label: 'Infostealers', icon: ShieldAlert },
   { id: 'lunar', label: 'Exposure', icon: TrendingUp },
+  { id: 'darkeye', label: 'DarkEye', icon: ShieldAlert },
   { id: 'dorks', label: 'Dorks', icon: Zap },
   { id: 'phone', label: 'Phone', icon: Phone },
   { id: 'telegram', label: 'Telegram', icon: MessageCircle },
@@ -527,6 +528,7 @@ export function ScanResults({ scan, onHome }: Props) {
   const [reportLoading, setReportLoading] = useState<'html' | 'pdf' | null>(null);
   const [localResults, setLocalResults] = useState<ScanResults>(scan.results);
   const [refreshingModules, setRefreshingModules] = useState<Record<string, boolean>>({});
+  const refreshRequest = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const r = localResults;
@@ -541,34 +543,54 @@ export function ScanResults({ scan, onHome }: Props) {
   useEffect(() => {
     setLocalResults(scan.results);
     setRefreshingModules({});
+    return () => {
+      refreshRequest.current?.abort();
+      refreshRequest.current = null;
+    };
   }, [scan.id, scan.results]);
 
   const isRefreshing = (module: string) => Boolean(refreshingModules[module]);
 
   const refreshModule = async (module: string, keys: string[] = [module]) => {
-    if (isRefreshing(module)) return;
+    if (refreshRequest.current) {
+      showToast(i18n('toolPanels.running'));
+      return;
+    }
+    const request = new AbortController();
+    refreshRequest.current = request;
     setRefreshingModules(prev => ({ ...prev, [module]: true }));
     try {
       const { scan_id } = await startScan(scan.target, scan.scan_type as ScanType, [module], true);
       let done: { status: string; results: ScanResults; error?: string } | null = null;
       for (let i = 0; i < 90; i += 1) {
-        await new Promise(res => setTimeout(res, 1500));
-        const d = await getScan(scan_id) as unknown as { status: string; results: ScanResults; error?: string };
+        await new Promise(res => setTimeout(res, 2500));
+        if (request.signal.aborted) return;
+        const d = await getScan(scan_id, request.signal) as unknown as { status: string; results: ScanResults; error?: string };
         if (d.status === 'completed') { done = d; break; }
         if (d.status === 'failed' || d.status === 'error') throw new Error(d.error || 'Module refresh failed');
       }
       if (!done) throw new Error('Module refresh timed out');
       const src = done.results as unknown as Record<string, unknown>;
+      if (!src || !keys.some(key => src[key] != null)) throw new Error('No result returned for this module');
+      const partialPhone = module === 'hlr' && src.hlr && src.phone &&
+        modStatus(done.results.phone_owner) !== 'ok';
+      const failed = keys.filter(key => !(partialPhone && key === 'phone_owner'))
+        .map(key => src[key] as ModuleStatusFields & { error?: string })
+        .find(data => data && modStatus(data) !== 'ok');
+      if (failed) throw new Error(failed.status_reason || failed.error || 'Module refresh failed');
       setLocalResults(prev => {
         const next = { ...prev } as Record<string, unknown>;
         for (const k of keys) if (k in src) next[k] = src[k];
         return next as ScanResults;
       });
-      showToast('Module refreshed');
+      showToast(partialPhone ? i18n('results.partialResults') : 'Module refreshed');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Module refresh failed');
+      if (!request.signal.aborted) showToast(e instanceof Error ? e.message : 'Module refresh failed');
     } finally {
-      setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      if (refreshRequest.current === request) {
+        refreshRequest.current = null;
+        setRefreshingModules(prev => ({ ...prev, [module]: false }));
+      }
     }
   };
 
@@ -837,6 +859,15 @@ export function ScanResults({ scan, onHome }: Props) {
   const [accountFilter, setAccountFilter] = useState('');
 
   const accounts = Array.isArray(r.blackbird) ? r.blackbird : [];
+  const ownerStatus = modStatus(r.phone_owner);
+  const unavailable = Object.entries(r).flatMap(([name, value]) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const data = value as ModuleStatusFields & { error?: string };
+    const status = modStatus(data);
+    if (status === 'ok' || status === 'skipped') return [];
+    const reason = data.status_reason || data.error;
+    return [{ name, status, reason: typeof reason === 'string' ? reason : STATUS_BADGE[status].hint }];
+  });
 
   const skippedIpProviders = [
     { name: 'Shodan', mod: r.shodan, key: 'SHODAN_API_KEY' },
@@ -862,6 +893,7 @@ export function ScanResults({ scan, onHome }: Props) {
     if (t.id === 'gravatar') return r.gravatar && modStatus(r.gravatar) === 'ok';
     if (t.id === 'hudsonrock') return r.hudsonrock && modStatus(r.hudsonrock) === 'ok';
     if (t.id === 'lunar') return r.lunar && modStatus(r.lunar) === 'ok';
+    if (t.id === 'darkeye') return r.darkeye && modStatus(r.darkeye) === 'ok';
     if (t.id === 'dorks') return r.dorks?.length;
     if (t.id === 'phone') return r.phone;
     if (t.id === 'telegram') return r.telegram;
@@ -1005,6 +1037,11 @@ export function ScanResults({ scan, onHome }: Props) {
       </div>
 
       <div ref={contentRef} className={`flex-1 overflow-y-auto p-5 ${showBackToTop ? 'pb-24' : ''}`}>
+        {scan.save_failed && (
+          <section role="alert" className="card mb-4 flex items-start gap-2 p-4 text-sm text-yellow">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />{i18n('results.notSaved')}
+          </section>
+        )}
         <TabErrorBoundary
           key={tab}
           title={i18n('common.tabErrorTitle')}
@@ -1012,6 +1049,22 @@ export function ScanResults({ scan, onHome }: Props) {
         >
         {tab === 'findings' && (
           <div>
+            {unavailable.length > 0 && (
+              <section role="status" className="card mb-4 p-4 text-sm">
+                <h3 className="flex items-center gap-2 font-semibold text-yellow">
+                  <AlertTriangle size={15} />{i18n('results.partialResults')}
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {unavailable.map(({ name, status, reason }) => (
+                    <li key={name} className="flex flex-wrap items-center gap-2 break-words">
+                      <ModuleStatusBadge status={status} />
+                      <strong>{name === 'phone_owner' ? i18n('results.phone.ownerName') : name}</strong>
+                      <span className="text-text-2">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {opsec?.all_findings?.length ? (
               <Card
                 title={i18n('results.findings.title')}
@@ -1033,9 +1086,11 @@ export function ScanResults({ scan, onHome }: Props) {
               >
                 {opsec.all_findings.map((f, i) => <FindingRow key={i} f={f} />)}
               </Card>
-            ) : (
+            ) : opsec?.risk_level === 'NOT_ASSESSED' ? (
+              <div className="card p-6 text-center text-text-2 text-sm">{i18n('results.noAssessment')}</div>
+            ) : unavailable.length === 0 ? (
               <div className="card p-6 text-center text-text-3 text-sm">{i18n('results.common.noSecurityFindings')}</div>
-            )}
+            ) : null}
           </div>
         )}
 
@@ -1788,6 +1843,53 @@ export function ScanResults({ scan, onHome }: Props) {
           </KeyModuleCard>
         )}
 
+        {tab === 'darkeye' && (
+          <KeyModuleCard
+            title={i18n('results.tabs.darkeye')}
+            mod={r.darkeye}
+            onRefresh={() => refreshModule('darkeye')}
+            refreshing={isRefreshing('darkeye')}
+          >
+            <div className="space-y-3">
+              <div className="text-[11px] text-text-3 leading-relaxed pb-2 border-b border-border-1">
+                {i18n('results.darkeye.description')}
+              </div>
+
+              <div className="space-y-1.5">
+                <DtRow label={i18n('results.fields.recordsFound')} value={r.darkeye?.total} />
+                {r.darkeye?.products?.map(entry => (
+                  <DtRow
+                    key={entry.product}
+                    label={entry.product}
+                    value={entry.error || (entry.truncated ? i18n('results.darkeye.moreResultsFmt').replace('{status}', entry.status) : entry.status)}
+                  />
+                ))}
+              </div>
+
+              {(r.darkeye?.records?.length ?? 0) > 0 && (
+                <div>
+                  <div className="text-[11px] font-semibold text-text-3 uppercase tracking-wider mb-1.5">
+                    {i18n('results.darkeye.records')}
+                  </div>
+                  <div className="space-y-1.5">
+                    {r.darkeye?.records?.map((entry, i) => (
+                      <div key={`${entry.product}-${entry.category}-${entry.id ?? i}`} className="dt-row">
+                        <span className="dt-label break-all">{entry.title || entry.website || entry.id}</span>
+                        <div className="flex flex-wrap gap-1 justify-end">
+                          <span className="tag">{entry.product}</span>
+                          <span className="tag tag-red">{entry.category}</span>
+                          {entry.group && <span className="tag">{entry.group}</span>}
+                          {entry.discovered && <span className="tag">{entry.discovered.slice(0, 10)}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </KeyModuleCard>
+        )}
+
         {tab === 'dorks' && r.dorks && (
           <Card title={i18n('results.dorks.title')}>
             {r.dorks.length === 0 ? (
@@ -1823,7 +1925,9 @@ export function ScanResults({ scan, onHome }: Props) {
                   <div>{r.phone.timezones.map(tz => <span key={tz} className="tag">{tz}</span>)}</div>
                 </div>
               )}
-              {r.phone.reverse && (
+              {ownerStatus !== 'ok' ? (
+                <ModuleNotice status={ownerStatus} reason={r.phone_owner?.status_reason || r.phone_owner?.error || undefined} />
+              ) : r.phone.reverse && (
                 <>
                   <DtRow label={i18n('results.phone.ownerName')} value={r.phone.reverse.name} />
                   <DtRow label={i18n('results.phone.address')} value={r.phone.reverse.address} />

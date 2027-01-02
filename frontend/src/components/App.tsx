@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Topbar } from './Topbar';
 import { KeyboardShortcutsPanel } from './KeyboardShortcutsPanel';
 import { useShortcutsPanel } from '@/lib/useShortcutsPanel';
-import { Sidebar } from './Sidebar';
+import { Sidebar, availableModules } from './Sidebar';
 import { IdleView } from './views/IdleView';
 import { ScanProgress } from './views/ScanProgress';
 import { ScanResults } from './views/ScanResults';
@@ -13,10 +13,17 @@ import { ScanComparison } from './views/ScanComparison';
 import { WatchlistView } from './views/WatchlistView';
 import { startScan, getWsUrl, getScan, getUsage } from '@/lib/api';
 import { detectScanType, normalizeScanTarget } from '@/lib/scan-target';
-import { MODULE_MAP } from './Sidebar';
+import { useTranslations } from '@/lib/i18n';
 import type { ScanType, ScanStatus, ToolMode, ScanResults as ScanResultsType, ScanMeta, LiveModuleStatus, UsageData } from '@/lib/types';
 
 type View = 'idle' | 'tool' | 'scanning' | 'results' | 'compare' | 'watchlist';
+type StoredScan = Omit<ScanMeta, 'status'> & {
+  scan_id?: string;
+  status: ScanStatus | 'error';
+  error?: string;
+  progress?: { type: string; module: string; status?: string; reason?: string; error?: string }[];
+  results?: ScanResultsType & { opsec_score?: ScanResultsType['opsec'] };
+};
 
 const LIVE_STATUSES: readonly LiveModuleStatus[] = ['ok', 'skipped', 'rate_limited', 'error', 'running'];
 
@@ -40,7 +47,8 @@ export function App() {
   const [view, setView] = useState<View>('idle');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toolMode, setToolMode] = useState<ToolMode>(null);
-  const [scanId, setScanId] = useState<string | null>(null);
+  const { t } = useTranslations();
+  const current = useRef(0);
   const [scanStatus, setScanStatus] = useState<ScanStatus>('idle');
   const [scanMeta, setScanMeta] = useState<(ScanMeta & { results: ScanResultsType }) | null>(null);
   const [progressLog, setProgressLog] = useState<string[]>([]);
@@ -52,14 +60,25 @@ export function App() {
   const [isStarting, setIsStarting] = useState(false);
   const { isOpen: isShortcutsOpen, open: openShortcuts, close: closeShortcuts } = useShortcutsPanel();
   const wsRef = useRef<WebSocket | null>(null);
+  const wsTimeout = useRef<number | undefined>(undefined);
+  const pendingRead = useRef<AbortController | null>(null);
   const urlScanStarted = useRef(false);
   const usageLimitedRef = useRef(true);
 
+  const invalidate = useCallback(() => {
+    current.current++;
+    window.clearTimeout(wsTimeout.current);
+    pendingRead.current?.abort();
+    wsRef.current?.close();
+    wsRef.current = null;
+    return current.current;
+  }, []);
+
   const handleHome = useCallback(() => {
-    if (wsRef.current) { wsRef.current.close(); wsRef.current = null; }
+    invalidate();
     setView('idle');
     setToolMode(null);
-    setScanId(null);
+    setIsStarting(false);
     setScanStatus('idle');
     setScanMeta(null);
     setProgressLog([]);
@@ -67,7 +86,7 @@ export function App() {
     setModuleStatuses({});
     setTotalModules(0);
     setCompareIds(null);
-  }, []);
+  }, [invalidate]);
 
   const handleTool = useCallback((mode: ToolMode) => {
     setToolMode(mode);
@@ -75,8 +94,11 @@ export function App() {
   }, []);
 
   const handleWatchlist = useCallback(() => {
+    invalidate();
+    setIsStarting(false);
+    setScanStatus('idle');
     setView('watchlist');
-  }, []);
+  }, [invalidate]);
 
   const handleUsageRefresh = useCallback(async () => {
     if (!usageLimitedRef.current) return;
@@ -93,166 +115,164 @@ export function App() {
     }
   }, []);
 
-  const fetchAndShowResults = useCallback(async (id: string) => {
-    try {
-      const raw = await getScan(id) as any;
-      const normalized = {
-        ...raw,
-        id: raw.scan_id ?? raw.id ?? id,
-        results: raw.results ? {
-          ...raw.results,
-          opsec: raw.results.opsec ?? raw.results.opsec_score ?? undefined,
-        } : {},
-      };
-      setScanStatus('completed');
-      setScanMeta(normalized);
-      setView('results');
-      // handleUsageRefresh();
-    } catch {
-      setScanStatus('failed');
-      setProgressLog(prev => [...prev, 'Failed to fetch results after scan completed']);
-    }
-  }, []);
-  // TODO
-  // }, [handleUsageRefresh]);
-
-  const handleLoadScan = useCallback((scanId: string) => {
-    fetchAndShowResults(scanId);
-  }, [fetchAndShowResults]);
-
-  const handleCompare = useCallback((a: string, b: string) => {
-    setCompareIds([a, b]);
-    setView('compare');
+  const showFailure = useCallback((message: string) => {
+    setScanStatus('failed');
+    setIsStarting(false);
+    setProgressLog([message]);
+    setView('scanning');
   }, []);
 
-  const pollForResults = useCallback(async (id: string) => {
-    let seenProgress = 0;
-    for (let i = 0; i < 120; i++) {
-      await new Promise(r => setTimeout(r, 1500));
+  const loadScan = useCallback(async (id: string, operation: number) => {
+    const request = new AbortController();
+    pendingRead.current = request;
+    // At 2.5 seconds per poll, a viewer stays below the API limit of 30/min.
+    let failures = 0;
+    for (let attempt = 0; attempt < 360 && operation === current.current; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 2500));
+      if (operation !== current.current) return;
       try {
-        const data = await getScan(id) as any;
-        const progress: any[] = data.progress ?? [];
-        if (progress.length > seenProgress) {
-          const newMsgs = progress.slice(seenProgress);
-          seenProgress = progress.length;
-          setProgressLog(prev => {
-            const lines = [...prev];
-            for (const msg of newMsgs) {
-              if (msg.type === 'module_start') lines.push(`→ ${msg.module}`);
-              else if (msg.type === 'module_done') lines.push(moduleDoneLine(msg));
-            }
-            return lines;
+        const data = await getScan(id, request.signal) as unknown as StoredScan;
+        if (operation !== current.current) return;
+        failures = 0;
+        setScanTarget(data.target);
+        if (data.status === 'completed' && data.results) {
+          const results = data.results;
+          setScanMeta({
+            ...data, status: 'completed', id: data.scan_id ?? data.id ?? id,
+            results: { ...results, opsec: results.opsec ?? results.opsec_score },
           });
-          setModuleStatuses(prev => {
-            const next = { ...prev };
-            for (const msg of newMsgs) {
-              if (msg.type === 'module_start') next[msg.module] = 'running';
-              else if (msg.type === 'module_done') next[msg.module] = toLiveStatus(msg.status);
-            }
-            return next;
-          });
-        }
-        if (data.status === 'completed') {
-          const normalized = {
-            ...data,
-            id: data.scan_id ?? data.id ?? id,
-            results: data.results ? {
-              ...data.results,
-              opsec: data.results.opsec ?? data.results.opsec_score ?? undefined,
-            } : {},
-          };
           setScanStatus('completed');
-          setScanMeta(normalized);
           setView('results');
           return;
         }
-        if (data.status === 'error') {
-          setScanStatus('failed');
-          setProgressLog(prev => [...prev, `Error: ${data.error || 'unknown'}`]);
+        if (data.status !== 'running') {
+          showFailure(data.error || 'Scan did not return results.');
           return;
         }
-      } catch {}
+        const lines: string[] = [];
+        const statuses: Record<string, LiveModuleStatus> = {};
+        for (const msg of data.progress ?? []) {
+          if (msg.type === 'module_start') {
+            lines.push('→ ' + msg.module);
+            statuses[msg.module] = 'running';
+          } else if (msg.type === 'module_done') {
+            lines.push(moduleDoneLine(msg));
+            statuses[msg.module] = toLiveStatus(msg.status);
+          }
+        }
+        setProgressLog(lines);
+        setModuleStatuses(statuses);
+        setTotalModules(data.modules?.length ?? 0);
+      } catch (error) {
+        if (operation !== current.current) return;
+        const message = error instanceof Error ? error.message : 'Failed to load scan.';
+        if (/^HTTP 4(?!29)/.test(message) || ++failures >= 4) {
+          showFailure(message);
+          return;
+        }
+      }
     }
-    setScanStatus('failed');
-  }, []);
+    if (operation === current.current) showFailure('Progress timed out. Check scan history for results.');
+  }, [showFailure]);
 
-  const connectWs = useCallback((id: string) => {
-    if (wsRef.current) wsRef.current.close();
-    const url = getWsUrl(id);
-    const ws = new WebSocket(url);
+  const handleLoadScan = useCallback((id: string) => {
+    const operation = invalidate();
+    setScanTarget('');
+    setProgressLog([]);
+    setModuleStatuses({});
+    setTotalModules(0);
+    setIsStarting(false);
+    setScanStatus('running');
+    setView('scanning');
+    void loadScan(id, operation);
+  }, [invalidate, loadScan]);
+
+  const handleCompare = useCallback((a: string, b: string) => {
+    invalidate();
+    setIsStarting(false);
+    setScanStatus('idle');
+    setCompareIds([a, b]);
+    setView('compare');
+  }, [invalidate]);
+
+  const connectWs = useCallback((id: string, operation: number) => {
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(getWsUrl(id));
+    } catch {
+      void loadScan(id, operation);
+      return;
+    }
     wsRef.current = ws;
-    let done = false;
-
+    const active = () => operation === current.current && wsRef.current === ws;
+    const fallback = () => {
+      if (!active()) return;
+      window.clearTimeout(wsTimeout.current);
+      wsRef.current = null;
+      ws.close();
+      void loadScan(id, operation);
+    };
+    // Proxies can leave a socket pending or connected without forwarding data.
+    // The backend sends a heartbeat every 20 seconds while a worker is quiet.
+    const resetTimeout = () => {
+      if (!active()) return;
+      window.clearTimeout(wsTimeout.current);
+      wsTimeout.current = window.setTimeout(fallback, 45000);
+    };
+    wsTimeout.current = window.setTimeout(fallback, 12000);
+    ws.onopen = resetTimeout;
     ws.onmessage = (e) => {
+      if (!active()) return;
+      resetTimeout();
       try {
         const msg = JSON.parse(e.data);
-
         if (msg.type === 'module_start') {
-          setProgressLog(prev => [...prev, `→ ${msg.module}`]);
+          setProgressLog(prev => [...prev, '→ ' + msg.module]);
           setModuleStatuses(prev => ({ ...prev, [msg.module]: 'running' }));
-
         } else if (msg.type === 'module_done') {
           setModuleStatuses(prev => ({ ...prev, [msg.module]: toLiveStatus(msg.status) }));
           setProgressLog(prev => [...prev, moduleDoneLine(msg)]);
-
-        } else if (msg.type === '_done') {
-          done = true;
-          ws.close();
-          fetchAndShowResults(id);
-
         } else if (msg.type === 'scan_error') {
-          done = true;
-          setScanStatus('failed');
-          setProgressLog(prev => [...prev, `SCAN ERROR: ${msg.error}`]);
-
-        } else if (msg.type === 'error') {
-          done = true;
-          setScanStatus('failed');
-          setProgressLog(prev => [...prev, `ERROR: ${msg.error ?? msg.message}`]);
+          window.clearTimeout(wsTimeout.current);
+          wsRef.current = null;
+          ws.close();
+          showFailure(msg.error || 'Scan failed.');
+        } else if (msg.type === '_done' || msg.type === 'error') {
+          fallback();
         }
       } catch {
-        setProgressLog(prev => [...prev, e.data]);
+        fallback();
       }
     };
-
-    ws.onerror = () => {
-      if (!done) {
-        setProgressLog(prev => [...prev, 'WebSocket unavailable - switching to polling...']);
-      }
-    };
-
-    ws.onclose = () => {
-      if (!done) {
-        pollForResults(id);
-      }
-    };
-  }, [fetchAndShowResults, pollForResults]);
+    ws.onerror = fallback;
+    ws.onclose = fallback;
+  }, [loadScan, showFailure]);
 
   const handleScan = useCallback(async (target: string, type: ScanType, modules: string[]) => {
+    const operation = invalidate();
     setScanTarget(target);
     setProgressLog([]);
     setModuleStatuses({});
     setTotalModules(modules.length);
     setScanMeta(null);
     setIsStarting(true);
+    setScanStatus('running');
+    setView('scanning');
     try {
       const { scan_id } = await startScan(target, type, modules);
+      if (operation !== current.current) return;
       setIsStarting(false);
-      setScanStatus('running');
-      setView('scanning');
-      setScanId(scan_id);
-      connectWs(scan_id);
-      handleUsageRefresh();
-    } catch (e: unknown) {
-      setIsStarting(false);
-      setScanStatus('failed');
-      setProgressLog([`Failed to start scan: ${e instanceof Error ? e.message : 'Unknown error'}`]);
+      connectWs(scan_id, operation);
+      void handleUsageRefresh();
+    } catch (error) {
+      if (operation === current.current) showFailure(error instanceof Error ? error.message : 'Failed to start scan.');
     }
-  }, [connectWs, handleUsageRefresh]);
+  }, [connectWs, handleUsageRefresh, invalidate, showFailure]);
+
 
   useEffect(() => {
-    if (urlScanStarted.current) return;
-    try {
+    const timer = window.setTimeout(() => {
+      if (urlScanStarted.current) return;
       const raw = new URLSearchParams(window.location.search).get('target');
       if (!raw) return;
       urlScanStarted.current = true;
@@ -260,17 +280,19 @@ export function App() {
       if (!target) return;
       const type = detectScanType(target);
       window.history.replaceState({}, '', window.location.pathname);
-      handleScan(target, type, MODULE_MAP[type]);
-    } catch {}
+      handleScan(target, type, availableModules(type));
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [handleScan]);
 
   useEffect(() => {
-    handleUsageRefresh();
+    const timer = window.setTimeout(handleUsageRefresh, 0);
+    return () => window.clearTimeout(timer);
   }, [handleUsageRefresh]);
 
   useEffect(() => {
-    return () => { wsRef.current?.close(); };
-  }, []);
+    return () => { invalidate(); };
+  }, [invalidate]);
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -283,7 +305,14 @@ export function App() {
           {view === 'tool' && toolMode && (
             <ToolPanels mode={toolMode} onBack={() => setView('idle')} />
           )}
-          {view === 'scanning' && (
+          {view === 'scanning' && scanStatus === 'failed' && (
+            <section role="alert" className="card m-6 p-5 space-y-3">
+              <h2 className="font-semibold text-red">{t('topbar.failed')}</h2>
+              <p className="text-sm break-words">{progressLog.at(-1)}</p>
+              <button type="button" className="btn-ghost" onClick={handleHome}>{t('toolPanels.back')}</button>
+            </section>
+          )}
+          {view === 'scanning' && scanStatus === 'running' && (
             <>
               <ScanProgress log={progressLog} target={scanTarget} moduleStatuses={moduleStatuses} totalModules={totalModules} />
               <ResultsSkeleton />

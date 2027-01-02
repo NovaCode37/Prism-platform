@@ -5,7 +5,7 @@ import sys
 sys.path.append('..')
 from config import Colors, HIBP_API_KEY, LEAK_LOOKUP_API_KEY, USER_AGENT
 from modules.module_status import annotate, classify, print_status_notice, OK, SKIPPED, RATE_LIMITED, ERROR
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 
 class LeakLookup:
@@ -91,7 +91,7 @@ class LeakLookup:
 
         try:
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 f"{self.XON_API}/check-email/{email}",
                 headers={"User-Agent": USER_AGENT},
                 timeout=10,
@@ -135,7 +135,7 @@ class LeakLookup:
 
         try:
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 self.LEAKCHECK_PUBLIC,
                 params={"check": email},
                 headers={"User-Agent": USER_AGENT},
@@ -182,7 +182,7 @@ class LeakLookup:
 
         try:
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 f"https://api.pwnedpasswords.com/range/{prefix}",
                 timeout=10,
                 proxies=proxies,  

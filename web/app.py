@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 import threading
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -29,7 +30,11 @@ import config
 from config import PRISM_VERSION, USER_AGENT
 
 from modules.graph_builder import build_graph
-from modules import get_proxies
+from modules.diagnostics import clean_diagnostics, safe_reason
+from modules.maigret_wrapper import has_maigret_binary
+from modules import get_proxies, get_with_retry
+from modules.proxy_fallback import post_completion
+from modules.targets import detect_type as _detect_type, prepare_target
 from modules.module_status import classify, reason_for, annotate, OK, ERROR, RATE_LIMITED
 from modules.opsec_score import score_from_results
 from modules.report_generator import generate_html_report, generate_pdf_report
@@ -51,21 +56,21 @@ def llm_providers() -> List[Dict[str, str]]:
             "name": "custom",
             "url": custom_url or config.OPENROUTER_URL,
             "key": custom_key or "local",
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.OPENROUTER_API_KEY and not any(p["key"] == config.OPENROUTER_API_KEY for p in providers):
         providers.append({
             "name": "openrouter",
             "url": config.OPENROUTER_URL,
             "key": config.OPENROUTER_API_KEY,
-            "model": os.getenv("LLM_MODEL", "").strip() or "nvidia/nemotron-3-nano-30b-a3b:free",
+            "model": os.getenv("LLM_MODEL", "").strip() or config.DEFAULT_OPENROUTER_MODEL,
         })
     if config.GROQ_API_KEY and not any(p["key"] == config.GROQ_API_KEY for p in providers):
         providers.append({
             "name": "groq",
             "url": config.GROQ_URL,
             "key": config.GROQ_API_KEY,
-            "model": os.getenv("GROQ_MODEL", "").strip() or "llama-3.1-8b-instant",
+            "model": os.getenv("GROQ_MODEL", "").strip() or config.DEFAULT_GROQ_MODEL,
         })
     return providers
 
@@ -96,7 +101,12 @@ async def _lifespan(_app: FastAPI):
         flush=True,
     )
     _start_watchlist_scheduler()
-    yield
+    purge_task = asyncio.create_task(_cache_purge_loop())
+    try:
+        yield
+    finally:
+        purge_task.cancel()
+        await asyncio.gather(purge_task, return_exceptions=True)
 
 app = FastAPI(
     title="PRISM",
@@ -131,13 +141,13 @@ if _TRUST_PROXY_HEADERS:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key", "Authorization"],
     allow_credentials=False,
 )
 
 _scans: Dict[str, Dict] = {}
-_queues: Dict[str, asyncio.Queue] = {}
+_scan_lock = threading.Lock()
 MAX_STORED_SCANS = int(os.getenv("MAX_STORED_SCANS") or "200")
 
 _SCANS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scan_data")
@@ -146,6 +156,9 @@ os.makedirs(_SCANS_DIR, exist_ok=True)
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "module_cache")
 os.makedirs(_CACHE_DIR, exist_ok=True)
 _CACHE_TTL = int(os.getenv("CACHE_TTL_HOURS") or "24") * 3600
+_GEOCODE_TTL = 30 * 86400
+_CACHE_PURGE_INTERVAL = 3600
+_CACHE_FILE_RE = re.compile(r"([a-z]+)_[0-9a-f]{32}\.json")
 
 def _cache_key(module: str, target: str) -> str:
     import hashlib
@@ -177,7 +190,7 @@ def _geocode_place(query: str) -> Optional[Dict]:
     import hashlib
     cache_path = os.path.join(_CACHE_DIR, "geocode_" + hashlib.sha256(query.lower().encode()).hexdigest()[:32] + ".json")
     try:
-        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 30 * 86400:
+        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < _GEOCODE_TTL:
             with open(cache_path, "r", encoding="utf-8") as f:
                 return json.load(f)
     except Exception:
@@ -204,48 +217,119 @@ def _geocode_place(query: str) -> Optional[Dict]:
         pass
     return place
 
-def _scan_path(scan_id: str) -> str:
-    return os.path.join(_SCANS_DIR, f"{scan_id}.json")
-
-def _save_scan(scan_id: str, data: Dict) -> None:
-    safe = {k: v for k, v in data.items() if k != "results" or v is not None}
+def _purge_expired_cache() -> None:
+    ttls = {name: _CACHE_TTL for name in _CACHED_MODULES | {"mac"}}
+    ttls["geocode"] = _GEOCODE_TTL
     try:
-        with open(_scan_path(scan_id), "w", encoding="utf-8") as f:
+        names = os.listdir(_CACHE_DIR)
+    except OSError:
+        return
+    removed = freed = 0
+    for name in names:
+        match = _CACHE_FILE_RE.fullmatch(name)
+        ttl = ttls.get(match.group(1)) if match else None
+        if ttl is None:
+            continue
+        path = os.path.join(_CACHE_DIR, name)
+        try:
+            info = os.stat(path)
+            if time.time() - info.st_mtime <= ttl:
+                continue
+            os.remove(path)
+        except OSError:
+            continue
+        removed += 1
+        freed += info.st_size
+    if removed:
+        logger.info("Module cache: removed %d expired files (%d bytes)", removed, freed)
+
+async def _cache_purge_loop() -> None:
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            await loop.run_in_executor(None, _purge_expired_cache)
+        except Exception:
+            logger.exception("Module cache cleanup failed")
+        await asyncio.sleep(_CACHE_PURGE_INTERVAL)
+
+def _scan_path(scan_id: str) -> str:
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+        raise ValueError("Invalid scan ID")
+    return os.path.join(_SCANS_DIR, os.path.basename(f"{scan_id}.json"))
+
+def _save_scan(scan_id: str, data: Dict) -> bool:
+    safe = {k: v for k, v in data.items() if k != "results" or v is not None}
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=_SCANS_DIR, delete=False, encoding="utf-8") as f:
+            pending = f.name
             json.dump(safe, f, default=str)
-    except Exception:
-        pass
+        os.replace(pending, _scan_path(scan_id))
+        return True
+    except (OSError, ValueError, TypeError):
+        logger.warning("Could not save scan progress")
+        if pending:
+            try:
+                os.remove(pending)
+            except OSError:
+                pass
+        return False
+
+def _read_stored_scan(scan_id: str, *, reconcile: bool = True) -> Optional[Dict]:
+    try:
+        with open(_scan_path(scan_id), encoding="utf-8") as f:
+            stored = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(stored, dict) or stored.get("scan_id", scan_id) != scan_id:
+        return None
+    if reconcile and stored.get("status") == "running":
+        stored.update(status="error", error="Scan interrupted before completion")
+    if stored.get("results") is not None and not isinstance(stored["results"], dict):
+        stored.pop("results")
+        stored.update(status="error", error="Stored scan results are invalid")
+    if not isinstance(stored.get("progress", []), list):
+        stored["progress"] = []
+    return stored
+
 
 def _load_scan(scan_id: str) -> Optional[Dict]:
-    if scan_id in _scans:
-        return _scans[scan_id]
-    p = _scan_path(scan_id)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return None
+    if not isinstance(scan_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+        return None
+    resident = _scans.get(scan_id)
+    if resident is not None:
+        return resident
+    stored = _read_stored_scan(scan_id)
+    return clean_diagnostics(stored) if stored is not None else None
 
 def _list_scans_from_disk(principal: Optional[str] = None) -> List[Dict]:
-    result = []
+    # The CLI sees files only. The API can also reconcile them with live jobs.
+    live = _scans.copy() if principal is not None else {}
     try:
-        for fname in os.listdir(_SCANS_DIR):
-            if not fname.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(_SCANS_DIR, fname), "r", encoding="utf-8") as f:
-                    s = json.load(f)
-            except Exception:
-                continue
-            if principal is not None:
-                if (s.get("owner") or ANONYMOUS_PRINCIPAL) != principal:
-                    continue
-            result.append(s)
-    except Exception:
-        pass
-    result.sort(key=lambda s: s.get("started_at") or "", reverse=True)
-    return result[:50]
+        names = {name[:-5] for name in os.listdir(_SCANS_DIR) if name.endswith(".json")}
+    except FileNotFoundError:
+        names = set()
+    if not env_flag("PRISM_DEMO_MODE"):
+        names.update(live)
+    rows = []
+    for scan_id in names:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+            continue
+        scan = live.get(scan_id)
+        if scan is None:
+            scan = _read_stored_scan(scan_id, reconcile=principal is not None)
+        if not isinstance(scan, dict) or scan.get("scan_id") != scan_id:
+            continue
+        if principal is not None and not _scan_visible_to(scan, principal):
+            continue
+        if not all(isinstance(scan.get(field), str) for field in ("target", "scan_type")):
+            continue
+        if scan.get("started_at") is not None and not isinstance(scan["started_at"], str):
+            continue
+        row = {field: scan.get(field, "") for field in ("scan_id", "target", "scan_type", "status", "started_at")}
+        rows.append(row)
+    rows.sort(key=lambda row: (row["started_at"] or "", row["scan_id"]), reverse=True)
+    return rows[:50]
 
 def _scan_visible_to(scan: Dict, principal: str) -> bool:
     return (scan.get("owner") or ANONYMOUS_PRINCIPAL) == principal
@@ -255,12 +339,11 @@ def _evict_old_scans() -> None:
         return
     completed = sorted(
         ((k, v) for k, v in _scans.items() if v.get("status") in ("completed", "error")),
-        key=lambda x: x[1].get("started_at", ""),
+        key=lambda x: x[1].get("started_at") or "",
     )
     to_remove = len(_scans) - MAX_STORED_SCANS
     for k, _ in completed[:to_remove]:
         _scans.pop(k, None)
-        _queues.pop(k, None)
 
 class ScanRequest(BaseModel):
     target: str
@@ -338,10 +421,16 @@ def _run_watchlist_once(entry: Dict[str, Any]) -> None:
     from web import watchlist
     import cli
     wid = entry["id"]
+    entry = watchlist.get_watchlist(wid)
+    if not entry or entry["paused"] or entry["next_run"] > time.time():
+        return
     modules = entry.get("modules") or None
     try:
         results = asyncio.run(cli.run_scan(entry["target"], entry["scan_type"], modules))
     except Exception:
+        watchlist.mark_error(wid)
+        return
+    if not results or (results.get("opsec_score") or {}).get("risk_level") == "NOT_ASSESSED":
         watchlist.mark_error(wid)
         return
     alert = watchlist.record_run(wid, results)
@@ -358,15 +447,21 @@ def _run_watchlist_once(entry: Dict[str, Any]) -> None:
         _send_webhook(entry["webhook_url"], payload)
 
 def _watchlist_scheduler_loop() -> None:
-    poll = int(os.getenv("WATCHLIST_POLL_SECONDS") or "60")
+    try:
+        poll = max(1, int(os.getenv("WATCHLIST_POLL_SECONDS") or "60"))
+    except ValueError:
+        poll = 60
     while True:
         try:
             if env_flag("WATCHLIST_SCHEDULER", True):
                 from web import watchlist
                 for entry in watchlist.due_watchlists():
-                    _run_watchlist_once(entry)
+                    try:
+                        _run_watchlist_once(entry)
+                    except Exception:
+                        logger.warning("Could not process a scheduled watchlist entry")
         except Exception:
-            pass
+            logger.warning("Could not read the watchlist schedule")
         time.sleep(poll)
 
 _WATCHLIST_THREAD_NAME = "prism-watchlist-scheduler"
@@ -384,7 +479,7 @@ def _start_watchlist_scheduler() -> None:
         target=_watchlist_scheduler_loop, name=_WATCHLIST_THREAD_NAME, daemon=True
     ).start()
 
-def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
+def _send_webhook(url: str, payload: Dict[str, Any]) -> Optional[int]:
     from urllib.parse import urlparse
     try:
         parsed = urlparse(url)
@@ -420,25 +515,20 @@ def _send_webhook(url: str, payload: Dict[str, Any]) -> None:
                 headers=headers,
                 extensions={"sni_hostname": original_host},
             )
-            client.send(request, follow_redirects=False)
+            return client.send(request, follow_redirects=False).status_code
     except Exception:
-        pass
+        return None
 
-def _detect_type(target: str) -> str:
-    if "@" in target:
-        return "email"
-    parts = target.replace("+", "").replace("-", "").replace(" ", "")
-    if parts.isdigit():
-        return "phone"
-    t = target.lstrip("@")
-    if t.startswith("t.me/") or t.startswith("telegram.me/"):
-        return "telegram"
-    if "." in target:
-        segs = target.split(".")
-        if len(segs) == 4 and all(s.isdigit() for s in segs):
-            return "ip"
-        return "domain"
-    return "username"
+def _validated_target(target: str, scan_type: str) -> tuple[str, str]:
+    raw = validate_target(target)
+    try:
+        normalized, kind = prepare_target(raw, scan_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    validate_target(normalized)
+    validate_public_target(normalized, kind)
+    return normalized, kind
+
 
 async def _push(scan_id: str, msg: Dict) -> None:
     scan = _scans.get(scan_id)
@@ -447,9 +537,6 @@ async def _push(scan_id: str, msg: Dict) -> None:
             scan["progress"] = []
         scan["progress"].append(msg)
         _save_scan(scan_id, scan)
-    q = _queues.get(scan_id)
-    if q:
-        await q.put(msg)
 
 _CACHED_MODULES = {"shodan", "hlr", "virustotal", "abuseipdb", "geoip"}
 
@@ -475,13 +562,14 @@ async def _run_module(scan_id: str, name: str, coro_or_func, *args, **kwargs) ->
         # Ignore legacy non-OK cache entries so the module can re-run.
         if cached is not None and classify(cached) == OK:
             await _push(scan_id, _done_message(name, cached, cached=True))
-            return cached
+            return clean_diagnostics(cached)
     try:
         if asyncio.iscoroutinefunction(coro_or_func):
             result = await coro_or_func(*args, **kwargs)
         else:
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(None, lambda: coro_or_func(*args, **kwargs))
+        result = clean_diagnostics(result)
         status = classify(result)
         if isinstance(result, dict) and "status" not in result:
             result["status"] = status
@@ -491,8 +579,9 @@ async def _run_module(scan_id: str, name: str, coro_or_func, *args, **kwargs) ->
         await _push(scan_id, _done_message(name, result))
         return result
     except Exception as exc:
-        await _push(scan_id, {"type": "module_done", "module": name, "status": ERROR, "error": str(exc)})
-        return {"error": str(exc), "status": ERROR}
+        failure = annotate({}, ERROR, safe_reason(exc))
+        await _push(scan_id, _done_message(name, failure))
+        return failure
 
 async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list, webhook_url: Optional[str] = None) -> None:
     results: Dict[str, Any] = {}
@@ -576,7 +665,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                 from modules.onion_checker import OnionChecker
                 results["onion"] = await _run_module(scan_id, "onion", OnionChecker().check, target)
 
-            if want("censys"):
+            if want("censys") and (scan_type == "ip" or not all_modules):
                 from modules.censys_lookup import CensysLookup
                 cl = CensysLookup()
                 if scan_type == "domain":
@@ -603,6 +692,11 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                     results["netapi"] = await _run_module(scan_id, "netapi", na.search_ip, target)
                 else:
                     results["netapi"] = await _run_module(scan_id, "netapi", na.search_domain, target)
+            if want("darkeye") and scan_type == "domain":
+                from modules.darkeye import DarkEyeLookup
+                results["darkeye"] = await _run_module(
+                    scan_id, "darkeye", DarkEyeLookup().search_domain, target
+                )
 
         elif scan_type == "email":
             if want("smtp"):
@@ -633,6 +727,12 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                     scan_id, "hudsonrock", HudsonRockLookup().search_email, target
                 )
 
+            if want("darkeye"):
+                from modules.darkeye import DarkEyeLookup
+                results["darkeye"] = await _run_module(
+                    scan_id, "darkeye", DarkEyeLookup().search_email, target
+                )
+
         elif scan_type == "phone":
             if want("hlr"):
                 from modules.hlr_lookup import HLRLookup
@@ -656,7 +756,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         "name": ", ".join(owner.get("names", [])) or None,
                         "address": owner.get("city"),
                         "source": ", ".join(owner.get("sources", [])) or None,
-                    } if owner else None,
+                    } if owner and classify(owner) == OK else None,
                 }
 
         elif scan_type == "telegram":
@@ -681,7 +781,7 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
                         for r in bb.results
                     ]
 
-            if want("maigret"):
+            if want("maigret") and (not all_modules or has_maigret_binary()):
                 from modules.maigret_wrapper import MaigretWrapper
                 results["maigret"] = await _run_module(
                     scan_id, "maigret", MaigretWrapper().search, target
@@ -707,42 +807,33 @@ async def _execute_scan(scan_id: str, target: str, scan_type: str, modules: list
         graph = build_graph(target, scan_type, results)
         results["graph"] = graph
 
-        report_path = generate_html_report(target, scan_type, results, opsec)
-        results["report_path"] = report_path
-
-        _scans[scan_id].update(
-            {
-                "status": "completed",
-                "results": results,
-                "completed_at": datetime.now().isoformat(),
-            }
-        )
-        _save_scan(scan_id, _scans[scan_id])
-        await _push(scan_id, {"type": "scan_complete", "scan_id": scan_id})
-
     except Exception as exc:
-        safe_err = str(exc).split("\n")[0][:200]
-        _scans[scan_id].update({"status": "error", "error": safe_err})
-        _save_scan(scan_id, _scans[scan_id])
-        await _push(scan_id, {"type": "scan_error", "error": safe_err})
-    finally:
-        await _push(scan_id, {"type": "_done"})
-        if webhook_url:
-            scan_snapshot = _scans.get(scan_id, {})
-            payload = {
-                "scan_id": scan_id,
-                "target": target,
-                "scan_type": scan_type,
-                "status": scan_snapshot.get("status"),
-                "started_at": scan_snapshot.get("started_at"),
-                "completed_at": scan_snapshot.get("completed_at"),
-                "error": scan_snapshot.get("error"),
-                "results": {
-                    k: v for k, v in (scan_snapshot.get("results") or {}).items()
-                    if k not in ("graph", "report_path")
-                },
-            }
-            threading.Thread(target=_send_webhook, args=(webhook_url, payload), daemon=True).start()
+        error = safe_reason(exc).split("\n")[0][:200] or "Scan failed"
+        final = {"status": "error", "error": error}
+        event = {"type": "scan_error", "error": error}
+    else:
+        final = {"status": "completed", "results": results}
+        event = {"type": "scan_complete", "scan_id": scan_id}
+
+    # Keep the job running until its final write finishes. A concurrent clear
+    # or eviction can then never remove a file that a later event recreates.
+    scan = _scans[scan_id]
+    snapshot = {
+        **scan, **final, "completed_at": datetime.now().isoformat(),
+        "progress": [*scan.get("progress", []), event, {"type": "_done"}],
+    }
+    if not _save_scan(scan_id, snapshot):
+        snapshot["save_failed"] = True
+    with _scan_lock:
+        scan.update(snapshot)
+        _evict_old_scans()
+    if webhook_url:
+        payload = {key: snapshot.get(key) for key in ("status", "started_at", "completed_at", "error")}
+        payload.update(
+            scan_id=scan_id, target=target, scan_type=scan_type,
+            results={k: v for k, v in (snapshot.get("results") or {}).items() if k not in ("graph", "report_path")},
+        )
+        threading.Thread(target=_send_webhook, args=(webhook_url, payload), daemon=True).start()
 
 @app.get("/healthz", include_in_schema=False)
 async def healthz():
@@ -757,21 +848,27 @@ async def health():
 async def usage(request: Request):
     return get_usage(get_principal(request))
 
+async def _watchlist_io(operation, *args):
+    try:
+        return await asyncio.to_thread(operation, *args)
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Watchlist storage is unavailable.") from exc
+
+
 @app.post("/api/watchlist", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def create_watchlist_entry(request: Request, req: WatchlistRequest):
     from web import watchlist
-    target = validate_target(req.target)
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
+    target, scan_type = await asyncio.to_thread(_validated_target, req.target, req.scan_type)
     webhook_url = None
     if req.webhook_url:
         try:
-            webhook_url = _validate_webhook_url(req.webhook_url.strip())
+            webhook_url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
     interval = max(1.0, min(float(req.interval_hours or 24.0), 24 * 30))
-    entry = watchlist.create_watchlist(
+    entry = await _watchlist_io(
+        watchlist.create_watchlist,
         get_principal(request), target, scan_type, req.modules, interval, webhook_url,
     )
     return entry
@@ -780,14 +877,14 @@ async def create_watchlist_entry(request: Request, req: WatchlistRequest):
 @limiter.limit("60/minute")
 async def list_watchlist(request: Request):
     from web import watchlist
-    return {"watchlists": watchlist.list_watchlists(get_principal(request))}
+    return {"watchlists": await _watchlist_io(watchlist.list_watchlists, get_principal(request))}
 
 @app.get("/api/watchlist/{watch_id}/alerts", dependencies=[Depends(require_api_key)])
 @limiter.limit("60/minute")
 async def watchlist_alerts(request: Request, watch_id: str):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    entry = watchlist.get_watchlist(watch_id)
+    entry = await _watchlist_io(watchlist.get_watchlist, watch_id)
     if not entry or (entry.get("owner") or ANONYMOUS_PRINCIPAL) != get_principal(request):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return {"id": watch_id, "alerts": entry.get("alerts", [])}
@@ -797,7 +894,7 @@ async def watchlist_alerts(request: Request, watch_id: str):
 async def delete_watchlist_entry(request: Request, watch_id: str):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    if not watchlist.delete_watchlist(watch_id, get_principal(request)):
+    if not await _watchlist_io(watchlist.delete_watchlist, watch_id, get_principal(request)):
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return {"deleted": watch_id}
 
@@ -806,7 +903,7 @@ async def delete_watchlist_entry(request: Request, watch_id: str):
 async def patch_watchlist_entry(request: Request, watch_id: str, req: WatchlistPatchRequest):
     from web import watchlist
     validate_scan_id(watch_id, status_code=404)
-    entry = watchlist.set_paused(watch_id, get_principal(request), req.paused)
+    entry = await _watchlist_io(watchlist.set_paused, watch_id, get_principal(request), req.paused)
     if entry is None:
         return JSONResponse({"error": "Watchlist not found"}, status_code=404)
     return entry
@@ -818,7 +915,7 @@ class TestWebhookRequest(BaseModel):
 @limiter.limit("10/minute")
 async def test_webhook(request: Request, req: TestWebhookRequest):
     try:
-        url = _validate_webhook_url(req.webhook_url.strip())
+        url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     payload = {
@@ -831,12 +928,12 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
         "changes": ["+test.example.com"],
     }
     try:
-        _send_webhook(url, payload)
+        status = await asyncio.to_thread(_send_webhook, url, payload)
     except Exception as e:
-        logger.exception("Webhook delivery test failed")
         status = getattr(getattr(e, "response", None), "status_code", None)
+    if not isinstance(status, int) or not 200 <= status < 300:
         message = "Webhook could not be delivered"
-        if status is not None:
+        if isinstance(status, int):
             message += f" (HTTP {status})"
         return JSONResponse({"error": message}, status_code=502)
     return {"ok": True, "url": url}
@@ -844,26 +941,20 @@ async def test_webhook(request: Request, req: TestWebhookRequest):
 @app.post("/api/scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def start_scan(request: Request, req: ScanRequest):
-    target = validate_target(req.target)
+    target, scan_type = await asyncio.to_thread(_validated_target, req.target, req.scan_type)
 
     webhook_url = None
     if req.webhook_url:
         try:
-            webhook_url = _validate_webhook_url(req.webhook_url.strip())
+            webhook_url = await asyncio.to_thread(_validate_webhook_url, req.webhook_url.strip())
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
 
-    scan_type = req.scan_type if req.scan_type != "auto" else _detect_type(target)
-    validate_public_target(target, scan_type)
-
     principal = get_principal(request)
     check_scan_quota(principal)
-    record_scan(principal)
-
     scan_id = str(uuid.uuid4())
 
-    _evict_old_scans()
-    _scans[scan_id] = {
+    scan = {
         "scan_id": scan_id,
         "target": target,
         "scan_type": scan_type,
@@ -875,19 +966,25 @@ async def start_scan(request: Request, req: ScanRequest):
         "modules": req.modules,
         "force_refresh": req.force_refresh,
     }
-    _save_scan(scan_id, _scans[scan_id])
-    _queues[scan_id] = asyncio.Queue()
+    with _scan_lock:
+        _scans[scan_id] = scan
+        _evict_old_scans()
 
     def _run_in_thread():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(_execute_scan(scan_id, target, scan_type, req.modules, webhook_url))
-        finally:
-            loop.close()
+        _save_scan(scan_id, scan)
+        asyncio.run(_execute_scan(scan_id, target, scan_type, req.modules, webhook_url))
 
-    threading.Thread(target=_run_in_thread, daemon=True).start()
+    try:
+        threading.Thread(target=_run_in_thread, daemon=True).start()
+    except RuntimeError as exc:
+        failed = dict(scan, status="error", error="Unable to start scan worker")
+        await asyncio.to_thread(_save_scan, scan_id, failed)
+        with _scan_lock:
+            scan.update(failed)
+            _evict_old_scans()
+        raise HTTPException(status_code=503, detail=failed["error"]) from exc
 
+    record_scan(principal)
     return {"scan_id": scan_id, "scan_type": scan_type}
 
 @app.get("/api/scan/{scan_id}", dependencies=[Depends(require_api_key)])
@@ -1067,63 +1164,69 @@ def _normalize_lang(raw: Optional[str]) -> str:
     key = raw.lower().split("-")[0].strip()
     return key if key in SUPPORTED_LANGS else "en"
 
+def _render_download(scan: Dict, lang: str, extension: str) -> Response:
+    results = scan["results"]
+    generate = generate_pdf_report if extension == "pdf" else generate_html_report
+    safe_target = re.sub(r"[^a-zA-Z0-9._-]", "_", scan["target"])[:80]
+    filename = f"report_{safe_target}_{datetime.now():%Y%m%d_%H%M%S}.{extension}"
+    with tempfile.TemporaryDirectory(prefix="prism-report-") as directory:
+        path = Path(directory) / filename
+        generate(
+            scan["target"], scan["scan_type"], results, results.get("opsec_score"),
+            output_path=str(path), lang=_normalize_lang(lang),
+        )
+        content = path.read_bytes()
+    return Response(
+        content=content,
+        media_type="application/pdf" if extension == "pdf" else "text/html",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+async def _download_report(request: Request, scan_id: str, lang: str, extension: str) -> Response:
+    validate_scan_id(scan_id)
+    scan = _load_scan(str(uuid.UUID(scan_id)))
+    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
+        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
+    try:
+        return await asyncio.to_thread(_render_download, scan, lang, extension)
+    except ImportError as exc:
+        return _server_error(exc, f"{extension} generation", status_code=501)
+    except Exception as exc:
+        return _server_error(exc, f"{extension} generation")
+
+
 @app.get("/api/scan/{scan_id}/report", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def download_report(request: Request, scan_id: str, lang: str = "en"):
-    validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
-    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
-        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    report_path = await loop.run_in_executor(
-        None,
-        lambda: generate_html_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-    )
-    scan["results"]["report_path"] = report_path
-    return FileResponse(
-        report_path,
-        media_type="text/html",
-        filename=os.path.basename(report_path),
-    )
+    return await _download_report(request, scan_id, lang, "html")
+
 
 @app.get("/api/scan/{scan_id}/report/pdf", dependencies=[Depends(require_api_key)])
 @limiter.limit("5/minute")
 async def download_report_pdf(request: Request, scan_id: str, lang: str = "en"):
-    validate_scan_id(scan_id)
-    scan = _load_scan(scan_id)
-    if not scan or not _scan_visible_to(scan, get_principal(request)) or not scan.get("results"):
-        return JSONResponse({"error": "Scan not found or not completed"}, status_code=404)
-    results = scan["results"]
-    opsec = results.get("opsec_score")
-    lang = _normalize_lang(lang)
-    loop = asyncio.get_running_loop()
-    try:
-        pdf_path = await loop.run_in_executor(
-            None,
-            lambda: generate_pdf_report(scan["target"], scan["scan_type"], results, opsec, lang=lang),
-        )
-    except ImportError as e:
-        return _server_error(e, "PDF generation (ImportError)", status_code=501)
-    except Exception as e:
-        return _server_error(e, "PDF generation")
-    return FileResponse(
-        pdf_path,
-        media_type="application/pdf",
-        filename=os.path.basename(pdf_path),
-    )
+    return await _download_report(request, scan_id, lang, "pdf")
+
+
+def _text_field(body: dict, field: str) -> str:
+    value = body.get(field, "")
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail=f"{field} must be a string.")
+    return value.strip()
+
 
 @app.post("/api/url-scan", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def scan_url(request: Request, req: dict):
-    url = req.get("url", "").strip()
+    url = _text_field(req, "url")
     if not url or len(url) > 2048:
         return JSONResponse({"error": "No URL provided or URL too long"}, status_code=400)
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
-    validate_url_not_private(url)
+    try:
+        await asyncio.to_thread(validate_url_not_private, url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid URL.") from exc
     from modules.url_scanner import URLScanner
     loop = asyncio.get_running_loop()
     result = await loop.run_in_executor(None, URLScanner().scan, url)
@@ -1157,8 +1260,10 @@ def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
     """
     result: Dict[str, Any] = {"mac": normalized_mac, "vendor": None, "source": "api"}
     try:
-        resp = _requests.get(
+        resp = get_with_retry(
             f"https://api.macvendors.com/{normalized_mac}",
+            service_lookup=True,
+            attempts=1,
             timeout=10,
             proxies=get_proxies(),
         )
@@ -1176,7 +1281,7 @@ def _fetch_mac_vendor(normalized_mac: str) -> Dict[str, Any]:
 @app.post("/api/mac-lookup", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def mac_lookup(request: Request, req: dict):
-    mac = req.get("mac", "").strip()
+    mac = _text_field(req, "mac")
     if not mac or len(mac) > 17:
         return JSONResponse({"error": "No MAC address provided or format too long"}, status_code=400)
     mac_pattern = re.compile(r'^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$')
@@ -1211,7 +1316,7 @@ async def mac_lookup(request: Request, req: dict):
 @app.post("/api/crypto", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def crypto_lookup(request: Request, req: dict):
-    address = req.get("address", "").strip()
+    address = _text_field(req, "address")
     if not address or len(address) > 256:
         return JSONResponse({"error": "No address provided or address too long"}, status_code=400)
     from modules.crypto_lookup import CryptoLookup
@@ -1222,7 +1327,7 @@ async def crypto_lookup(request: Request, req: dict):
 @app.post("/api/darkweb", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def darkweb_search(request: Request, req: dict):
-    query = req.get("query", "").strip()
+    query = _text_field(req, "query")
     if not query or len(query) > 512:
         return JSONResponse({"error": "No query provided or query too long"}, status_code=400)
     from modules.darkweb_search import DarkWebSearch
@@ -1245,7 +1350,7 @@ async def decode_qr(request: Request, file: UploadFile = File(...)):
 @app.post("/api/email-headers", dependencies=[Depends(require_api_key)])
 @limiter.limit("20/minute")
 async def analyze_email_headers(request: Request, req: dict):
-    raw = req.get("headers", "").strip()
+    raw = _text_field(req, "headers")
     if not raw or len(raw) > 50000:
         return JSONResponse({"error": "No headers provided or input too large"}, status_code=400)
     from modules.email_header_analyzer import analyze_headers
@@ -1330,8 +1435,14 @@ def _looks_geo_blocked(message: str) -> bool:
 def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, Any]:
     body = dict(payload)
     body["model"] = provider["model"]
+    # Reasoning consumes the same small completion budget as the visible answer.
+    # Only use provider-specific options on the known built-in models.
+    if provider["name"] == "openrouter" and body["model"] == config.DEFAULT_OPENROUTER_MODEL:
+        body.setdefault("reasoning", {"enabled": False})
+    elif provider["name"] == "groq" and body["model"] == config.DEFAULT_GROQ_MODEL:
+        body.setdefault("reasoning_effort", "low")
     try:
-        r = _requests.post(
+        r = post_completion(
             provider["url"],
             headers={"Authorization": f"Bearer {provider['key']}", "Content-Type": "application/json",
                      "HTTP-Referer": "https://getprism.su", "X-Title": "PRISM OSINT"},
@@ -1339,14 +1450,20 @@ def _call_llm(provider: Dict[str, str], payload: Dict[str, Any]) -> Dict[str, An
             timeout=(10, int(os.getenv("LLM_TIMEOUT", "90") or 90)),
             proxies=config.LLM_PROXIES,
         )
-    except Exception as e:
-        return {"error": f"{provider['name']} could not be reached: {str(e)[:150]}"}
+    except _requests.exceptions.ProxyError:
+        return {"error": f"Proxy connection failed for {provider['name']}"}
+    except _requests.Timeout:
+        return {"error": f"Request to {provider['name']} timed out"}
+    except Exception:
+        return {"error": f"{provider['name']} could not be reached"}
     try:
         data = r.json()
     except ValueError:
-        return {"error": f"HTTP {r.status_code} from {provider['name']}: {r.text[:200]}"}
-    if not isinstance(data, dict):
-        return {"error": f"Unexpected response from {provider['name']}: {str(data)[:200]}"}
+        return {"error": f"Invalid response from {provider['name']} (HTTP {r.status_code})"}
+    if isinstance(data, dict) and data.get("error"):
+        return {"error": data["error"]}
+    if not isinstance(data, dict) or not r.ok:
+        return {"error": f"Unexpected response from {provider['name']} (HTTP {r.status_code})"}
     return data
 
 
@@ -1358,17 +1475,35 @@ def _llm_complete(payload: Dict[str, Any]) -> Dict[str, Any]:
     attempts = []
     for provider in providers:
         data = _call_llm(provider, payload)
-        if data.get("choices"):
-            return {"text": data["choices"][0]["message"]["content"],
+        choices = data.get("choices")
+        first = choices[0] if isinstance(choices, list) and choices else None
+        reply = first.get("message") if isinstance(first, dict) else None
+        content = reply.get("content") if isinstance(reply, dict) else None
+        if isinstance(content, list):
+            content = "".join(
+                part["text"] for part in content if isinstance(part, dict)
+                and part.get("type") == "text" and isinstance(part.get("text"), str)
+            )
+        if isinstance(content, str) and content.strip():
+            return {"text": content,
                     "model": data.get("model") or provider["model"],
                     "provider": provider["name"]}
-        message = _llm_error_message(data.get("error")) if data.get("error") else f"no choices returned by {provider['name']}"
-        attempts.append(f"{provider['name']}: {message}")
+        if data.get("error"):
+            message = _llm_error_message(data["error"])
+        elif not isinstance(first, dict):
+            message = "no completion choices returned"
+        elif first.get("finish_reason") == "length":
+            message = "completion token limit reached before any answer text"
+        elif first.get("error") or first.get("finish_reason") == "error":
+            message = "provider failed while generating the answer"
+        else:
+            message = "completion contained no answer text"
+        attempts.append(f"{provider['name']}: {safe_reason(message)[:200]}")
 
     if len(attempts) == 1:
         return {"error": attempts[0].split(": ", 1)[-1], "tried": attempts}
     blocked = [a for a in attempts if _looks_geo_blocked(a)]
-    lead = "Every configured LLM provider refused the request."
+    lead = "No configured LLM provider returned a completion."
     if blocked:
         lead += " Providers commonly reject traffic from datacentre regions at their edge."
     return {"error": lead + " " + "; ".join(attempts), "tried": attempts}
@@ -1413,7 +1548,7 @@ async def ai_chat(request: Request, req: dict):
     if not llm_providers():
         return JSONResponse({"error": "No LLM provider configured. Set LLM_API_KEY, OPENROUTER_API_KEY or GROQ_API_KEY in .env."}, status_code=400)
     scan_id = req.get("scan_id")
-    message = req.get("message", "").strip()
+    message = _text_field(req, "message")
     if not message:
         return JSONResponse({"error": "No message provided"}, status_code=400)
     scan = _load_scan(scan_id) if scan_id else None
@@ -1450,57 +1585,51 @@ async def ai_chat(request: Request, req: dict):
 @app.get("/api/scans", dependencies=[Depends(require_api_key)])
 @limiter.limit("30/minute")
 async def list_scans(request: Request):
-    all_scans = _list_scans_from_disk(principal=get_principal(request))
-    return [
-        {
-            "scan_id": s.get("scan_id", ""),
-            "target": s.get("target", ""),
-            "scan_type": s.get("scan_type", ""),
-            "status": s.get("status", ""),
-            "started_at": s.get("started_at", ""),
-        }
-        for s in all_scans
-    ]
+    try:
+        return await asyncio.to_thread(_list_scans_from_disk, get_principal(request))
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Scan history is unavailable.") from exc
+
+
+def _clear_history(principal: str) -> int:
+    names = {name[:-5] for name in os.listdir(_SCANS_DIR) if name.endswith(".json")}
+    deletions = 0
+    for scan_id in names.union(_scans.copy()):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", scan_id):
+            continue
+        path = _scan_path(scan_id)
+        if scan_id in names:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    stored = json.load(f)
+            except (ValueError, FileNotFoundError):
+                continue
+            if (not isinstance(stored, dict) or stored.get("scan_id") != scan_id
+                    or not _scan_visible_to(stored, principal)):
+                continue
+        with _scan_lock:
+            resident = _scans.get(scan_id)
+            if resident and (not _scan_visible_to(resident, principal) or resident.get("status") == "running"):
+                continue
+            if scan_id not in names and not resident:
+                continue
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                if not resident:
+                    continue
+            _scans.pop(scan_id, None)
+            deletions += 1
+    return deletions
+
 
 @app.delete("/api/scans", dependencies=[Depends(require_api_key)])
 @limiter.limit("10/minute")
 async def clear_scans(request: Request):
-    principal = get_principal(request)
-
-    def _purge() -> int:
-        deleted = 0
-        for fname in os.listdir(_SCANS_DIR):
-            if not fname.endswith(".json"):
-                continue
-
-            path = os.path.join(_SCANS_DIR, fname)
-
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    scan = json.load(f)
-            except Exception:
-                continue
-
-            if (scan.get("owner") or ANONYMOUS_PRINCIPAL) != principal:
-                continue
-
-            try:
-                os.remove(path)
-                deleted += 1
-            except Exception:
-                pass
-
-        return deleted
-
     try:
-        loop = asyncio.get_running_loop()
-        deleted = await loop.run_in_executor(None, _purge)
-        return {"deleted": deleted}
-
-    except Exception as e:
-        return _server_error(e, "clear scans")
-
-
+        return {"deleted": await asyncio.to_thread(_clear_history, get_principal(request))}
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Could not clear scan history.") from exc
 
 
 @app.websocket("/ws/{scan_id}")
@@ -1520,24 +1649,34 @@ async def websocket_endpoint(websocket: WebSocket, scan_id: str):
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    q = _queues.get(scan_id)
-    if not q:
+    if not scan:
         await websocket.send_json({"type": "error", "error": "Unknown scan ID"})
         await websocket.close()
         return
 
     try:
+        # A worker thread appends to progress. Give each viewer a separate
+        # cursor so reconnecting or opening another tab cannot consume events.
+        cursor = 0
+        last_sent = time.monotonic()
         while True:
-            msg = await asyncio.wait_for(q.get(), timeout=120)
-            await websocket.send_json(msg)
-            if msg.get("type") == "_done":
+            status = scan.get("status")
+            for msg in scan.get("progress", [])[cursor:]:
+                await websocket.send_json(msg)
+                cursor += 1
+                last_sent = time.monotonic()
+                if msg.get("type") == "_done":
+                    return
+            if status in ("completed", "error", "failed"):
+                await websocket.send_json({"type": "_done"})
                 break
-    except asyncio.TimeoutError:
-        await websocket.send_json({"type": "error", "error": "Scan timed out"})
+            if time.monotonic() - last_sent >= 20:
+                await websocket.send_json({"type": "heartbeat"})
+                last_sent = time.monotonic()
+            await asyncio.sleep(0.25)
     except WebSocketDisconnect:
         pass
     finally:
-        _queues.pop(scan_id, None)
         try:
             await websocket.close()
         except Exception:
@@ -1550,6 +1689,9 @@ def _frontend_config_script() -> str:
         "basePath": _BASE_PATH,
         "demoMode": env_flag("PRISM_DEMO_MODE"),
     }
+    # A separately hosted API can have a different set of binaries.
+    if not config["apiUrl"] and not has_maigret_binary():
+        config["unavailableModules"] = ["maigret"]
     payload = json.dumps(config, separators=(",", ":")).replace("</", "<\\/")
     return f'<script id="prism-runtime-config">window.__PRISM_CONFIG__={payload};</script>'
 

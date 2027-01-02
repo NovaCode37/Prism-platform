@@ -6,7 +6,7 @@ from datetime import datetime
 import sys
 sys.path.append('..')
 from config import IPINFO_API_KEY, Colors
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, SKIPPED, RATE_LIMITED, ERROR
 
 try:
@@ -91,8 +91,13 @@ class WhoisLookup:
                 result["updated_date"] = ud.isoformat() if hasattr(ud, 'isoformat') else str(ud)
 
             if w.name_servers:
-                ns = w.name_servers if isinstance(w.name_servers, list) else [w.name_servers]
-                result["name_servers"] = [str(n).lower() for n in ns if n]
+                servers = w.name_servers if isinstance(w.name_servers, (list, tuple)) else [w.name_servers]
+                for entry in servers:
+                    # DENIC may append IPv4 and IPv6 glue addresses on the same line.
+                    fields = str(entry or "").split(maxsplit=1)
+                    host = fields[0].rstrip(".").lower() if fields else ""
+                    if host and host not in result["name_servers"]:
+                        result["name_servers"].append(host)
 
             if w.status:
                 status = w.status if isinstance(w.status, list) else [w.status]
@@ -174,9 +179,10 @@ class GeoIPLookup:
                 params["token"] = self.api_key
 
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 url,
                 params=params,
+                service_lookup=True,
                 timeout=10,
                 proxies=proxies,  
             )
@@ -204,6 +210,10 @@ class GeoIPLookup:
                     return annotate(result, RATE_LIMITED, "ipinfo API rate limit reached")
                 return annotate(result, ERROR, f"API returned status {response.status_code}")
 
+        except requests.exceptions.ProxyError:
+            return annotate(result, ERROR, "The configured proxy is unavailable. Try again later or contact the server operator.")
+        except requests.RequestException:
+            return annotate(result, ERROR, "IPinfo request failed. Try again later.")
         except Exception as e:
             return annotate(result, ERROR, str(e))
 
@@ -340,7 +350,7 @@ class WebsiteAnalyzer:
 
         try:
             proxies = get_proxies()
-            response = requests.get(
+            response = get_with_retry(
                 url,
                 headers=headers,
                 timeout=15,

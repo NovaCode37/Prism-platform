@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/NovaCode37/Prism-platform"
 url: "https://getprism.su"
 license: MIT
-version: "2.3.0"
-date-released: "2026-06-03"
+version: "2.15.0"
+date-released: "2027-01-01"
 keywords:
   - osint
   - reconnaissance

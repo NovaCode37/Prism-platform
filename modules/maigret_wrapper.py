@@ -1,15 +1,34 @@
 import subprocess
 import os
+import shutil
 import re
 import json
 import threading
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 import sys
-sys.path.append('..')
+if __name__ == "__main__":
+    sys.path.append('..')
 from config import OUTPUT_DIR, Colors
 from modules import get_proxies
-from modules.module_status import annotate, SKIPPED
+from modules.module_status import annotate, ERROR, OK, SKIPPED
+
+
+def _default_paths():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return (
+        os.path.join(root, "venv-maigret", "bin", "maigret"),
+        os.path.join(root, "venv-maigret", "Scripts", "maigret.exe"),
+        "maigret",
+    )
+
+
+def has_maigret_binary() -> bool:
+    """Check availability without running an external program on page load."""
+    custom = os.getenv("MAIGRET_BIN")
+    if custom and os.path.isfile(custom):
+        return os.access(custom, os.X_OK)
+    return any(shutil.which(path) is not None for path in _default_paths())
 
 
 class MaigretWrapper:
@@ -23,13 +42,7 @@ class MaigretWrapper:
         if custom and os.path.isfile(custom):
             return custom
 
-        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        candidates = [
-            os.path.join(project_root, "venv-maigret", "bin", "maigret"),
-            os.path.join(project_root, "venv-maigret", "Scripts", "maigret.exe"),
-            "maigret",
-        ]
-        for path in candidates:
+        for path in _default_paths():
             try:
                 result = subprocess.run(
                     [path, "--version"],
@@ -115,6 +128,7 @@ class MaigretWrapper:
         print(f"\n{Colors.CYAN}Running Maigret search for '{username}'...{Colors.RESET}")
         print(f"{Colors.YELLOW}Checking top {top_sites} sites (this may take a while){Colors.RESET}")
 
+        timed_out = threading.Event()
         try:
             process = subprocess.Popen(
                 cmd,
@@ -124,8 +138,6 @@ class MaigretWrapper:
                 bufsize=1,
                 env=env,
             )
-
-            timed_out = threading.Event()
 
             def _stop():
                 timed_out.set()
@@ -155,12 +167,8 @@ class MaigretWrapper:
                     process.kill()
                     process.wait()
 
-            if timed_out.is_set():
-                result["error"] = f"Search exceeded {max_runtime}s and was stopped"
-                return result
-
             json_file = f"{output_path}.json"
-            if os.path.exists(json_file):
+            if json_file in result["output_files"] and os.path.exists(json_file):
                 with open(json_file, 'r', encoding='utf-8') as f:
                     json_data = json.load(f)
                     if isinstance(json_data, dict) and "sites" in json_data:
@@ -172,12 +180,16 @@ class MaigretWrapper:
                                     "status": "found"
                                 })
 
-            result["total_found"] = len(result["accounts"])
+        except Exception:
+            if not timed_out.is_set():
+                return annotate(result, ERROR, "Maigret failed to run or produced invalid output")
 
-        except Exception as e:
-            result["error"] = str(e)
-
-        return result
+        result["total_found"] = len(result["accounts"])
+        if timed_out.is_set():
+            return annotate(result, ERROR, f"Search exceeded {max_runtime}s and was stopped")
+        if process.returncode:
+            return annotate(result, ERROR, f"Maigret exited with code {process.returncode}")
+        return annotate(result, OK)
 
     def print_result(self, result: Dict):
         print(f"\n{Colors.CYAN}{'='*60}{Colors.RESET}")

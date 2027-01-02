@@ -35,6 +35,7 @@ class WaybackMachine:
             proxies = get_proxies()
             r = get_with_retry(
                 self.CDX_URL,
+                retry_rate_limited=True,
                 params=params,
                 timeout=45,
                 proxies=proxies,  
@@ -115,6 +116,7 @@ class WaybackMachine:
             proxies = get_proxies()
             r = get_with_retry(
                 self.CDX_URL,
+                retry_rate_limited=True,
                 params=params,
                 timeout=25,
                 proxies=proxies,  

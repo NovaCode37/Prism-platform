@@ -2,7 +2,7 @@ from config import USER_AGENT
 import ipaddress
 import re
 from typing import Any, Dict, List, Optional
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 import requests
 
@@ -22,7 +22,7 @@ class RDAPLookup:
             return self._bootstrap_cache
         try:
             proxies = get_proxies()  
-            r = requests.get(
+            r = get_with_retry(
                 IANA_BOOTSTRAP_URL,
                 timeout=self.timeout,
                 proxies=proxies, 
@@ -135,7 +135,7 @@ class RDAPLookup:
 
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 rdap_url,
                 timeout=self.timeout,
                 headers={"Accept": "application/json", "User-Agent": USER_AGENT},
@@ -157,7 +157,7 @@ class RDAPLookup:
                     if location:
                         result["rdap_url"] = location
                         try:
-                            r2 = requests.get(
+                            r2 = get_with_retry(
                                 location,
                                 timeout=self.timeout,
                                 headers={"Accept": "application/json", "User-Agent": USER_AGENT},

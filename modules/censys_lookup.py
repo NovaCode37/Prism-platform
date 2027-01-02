@@ -92,5 +92,5 @@ class CensysLookup:
         return annotate(
             {"results": [], "total": 0, "domain": domain, "subdomains": [], "certificates": []},
             SKIPPED,
-            "Certificate search is not available on the Censys Platform API; subdomains come from crt.sh",
+            "PRISM supports Censys for IP addresses only. Domain certificate data comes from crt.sh.",
         )

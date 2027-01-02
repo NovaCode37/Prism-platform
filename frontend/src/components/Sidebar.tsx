@@ -1,8 +1,10 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Loader2, ChevronDown, ChevronUp, Lightbulb, RotateCcw, Trash2, History, GitCompare, X } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n';
 import { listScans, clearScans, type ScanListItem } from '@/lib/api';
+import { normalizeScanTarget } from '@/lib/scan-target';
+import { isModuleUnavailable } from '@/lib/prism-config';
 import type { ScanType } from '@/lib/types';
 
 const TYPE_COLOR: Record<ScanType, string> = {
@@ -18,12 +20,16 @@ interface RecentScan { target: string; type: ScanType; ts: number; }
 const SCAN_TYPES: ScanType[] = ['domain', 'ip', 'email', 'phone', 'username'];
 
 export const MODULE_MAP: Record<ScanType, string[]> = {
-  domain:   ['whois', 'dns', 'geoip', 'cert_transparency', 'website', 'wayback', 'shodan', 'virustotal', 'censys', 'onion', 'hudsonrock', 'lunar', 'netapi', 'rdap'],
+  domain:   ['whois', 'dns', 'geoip', 'cert_transparency', 'website', 'wayback', 'shodan', 'virustotal', 'censys', 'onion', 'hudsonrock', 'lunar', 'netapi', 'darkeye', 'rdap'],
   ip:       ['geoip', 'shodan', 'virustotal', 'abuseipdb', 'censys', 'netapi'],
-  email:    ['emailrep', 'smtp', 'leaks', 'gravatar', 'hudsonrock'],
+  email:    ['emailrep', 'smtp', 'leaks', 'gravatar', 'hudsonrock', 'darkeye'],
   phone:    ['hlr'],
   username: ['blackbird', 'maigret', 'github', 'hudsonrock'],
 };
+
+export function availableModules(type: ScanType): string[] {
+  return MODULE_MAP[type].filter(id => !(type === 'domain' && id === 'censys') && !isModuleUnavailable(id));
+}
 
 const MODULE_DESCRIPTIONS: Record<string, string> = {
   whois: 'Look up domain registration and ownership details',
@@ -39,6 +45,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
   hudsonrock: 'Check infostealer exposure using Hudson Rock',
   lunar: 'Check domain exposure trends and malware families using Lunar',
   netapi: 'Check a domain or IP against the NetAPI compromised feeds and Top 1M',
+  darkeye: 'Check ransomware, breach and stealer exposure using DarkEye (HaveIBeenRansom and Breach House)',
   abuseipdb: 'Check IP reputation and abuse reports with AbuseIPDB',
   emailrep: 'Check email reputation and risk indicators',
   smtp: 'Verify email server and SMTP availability',
@@ -63,21 +70,26 @@ interface Props {
 
 function useRecentScans() {
   const KEY = 'prism_recent_scans';
-  const [recents, setRecents] = useState<RecentScan[]>([]);
-
-  useEffect(() => {
-    try { setRecents(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch {}
-  }, []);
+  const [recents, setRecents] = useState<RecentScan[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (Array.isArray(saved)) {
+        return saved.filter(item => typeof item?.target === 'string' && SCAN_TYPES.includes(item.type)).slice(0, 6);
+      }
+    } catch {}
+    return [];
+  });
 
   const add = (target: string, type: ScanType) => {
-    setRecents(prev => {
-      const next = [{ target, type, ts: Date.now() }, ...prev.filter(r => r.target !== target)].slice(0, 6);
-      localStorage.setItem(KEY, JSON.stringify(next));
-      return next;
-    });
+    const next = [{ target, type, ts: Date.now() }, ...recents.filter(r => r.target !== target)].slice(0, 6);
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+    setRecents(next);
   };
 
-  const clear = () => { localStorage.removeItem(KEY); setRecents([]); };
+  const clear = () => {
+    try { localStorage.removeItem(KEY); } catch {}
+    setRecents([]);
+  };
 
   return { recents, add, clear };
 }
@@ -86,13 +98,15 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   const { t } = useTranslations();
   const [target, setTarget] = useState('');
   const [scanType, setScanType] = useState<ScanType>('domain');
-  const [modules, setModules] = useState<string[]>(MODULE_MAP.domain);
+  const [modules, setModules] = useState<string[]>(() => availableModules('domain'));
   const [showModules, setShowModules] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const [tipVisible, setTipVisible] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<ScanListItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyRequest = useRef<AbortController | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
   const { recents, add: addRecent, clear: clearRecents } = useRecentScans();
@@ -105,37 +119,48 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
     return () => clearInterval(iv);
   }, []);
 
-  const fetchHistory = async () => {
+  useEffect(() => () => historyRequest.current?.abort(), []);
+
+  const fetchHistory = useCallback(async () => {
+    historyRequest.current?.abort();
+    const request = new AbortController();
+    historyRequest.current = request;
     setHistoryLoading(true);
+    setHistoryError('');
     try {
-      const items = await listScans();
+      const items = await listScans(request.signal);
+      if (request.signal.aborted) return;
       setHistory(items);
-    } catch {
-      setHistory([]);
+      setCompareSelection(prev => prev.filter(id => items.some(item => item.scan_id === id && item.status === 'completed')));
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setCompareSelection([]);
+        setHistoryError(error instanceof Error ? error.message : t('common.error'));
+      }
+    } finally {
+      if (!request.signal.aborted) setHistoryLoading(false);
     }
-    setHistoryLoading(false);
-  };
+  }, [t]);
 
   const handleClearHistory = async () => {
-  const confirmed = window.confirm(
-    'Are you sure you want to clear your scan history?'
-  );
-
-  if (!confirmed) return;
-
-  try {
-    await clearScans();
-    await fetchHistory();
-  } catch (err) {
-    console.error(err);
-    alert('Failed to clear scan history');
-  }
-};
+    if (!window.confirm(t('sidebar.clearHistory') + '?')) return;
+    historyRequest.current?.abort();
+    setHistoryLoading(true);
+    setCompareSelection([]);
+    try {
+      await clearScans();
+      await fetchHistory();
+    } catch (error) {
+      setHistoryLoading(false);
+      setHistoryError(error instanceof Error ? error.message : t('common.error'));
+    }
+  };
 
   const toggleHistory = () => {
     const next = !showHistory;
     setShowHistory(next);
     if (next) fetchHistory();
+    else historyRequest.current?.abort();
   };
 
   const prevRunning = useRef(isRunning);
@@ -156,7 +181,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
   useEffect(() => {
     if (prevRunning.current && !isRunning && showHistory) fetchHistory();
     prevRunning.current = isRunning;
-  }, [isRunning, showHistory]);
+  }, [isRunning, showHistory, fetchHistory]);
 
   const toggleCompareSelect = (id: string) => {
     setCompareSelection(prev =>
@@ -166,7 +191,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleTypeChange = (type: ScanType) => {
     setScanType(type);
-    setModules(MODULE_MAP[type]);
+    setModules(availableModules(type));
   };
 
   const toggleModule = (id: string) => {
@@ -175,9 +200,10 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (target.trim() && !isRunning) {
-      addRecent(target.trim(), scanType);
-      onScan(target.trim(), scanType, modules);
+    const normalized = normalizeScanTarget(target, scanType);
+    if (normalized && !isRunning && !isStarting && modules.length) {
+      addRecent(normalized, scanType);
+      onScan(normalized, scanType, modules);
     }
   };
 
@@ -186,6 +212,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
     handleTypeChange(r.type);
   };
 
+  const available = availableModules(scanType);
   const tip = t(`sidebar.tips.${tipIdx}`) || t('sidebar.tips.0');
 
   return (
@@ -248,13 +275,23 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
           onClick={() => setShowModules(v => !v)}
           className="flex items-center justify-between text-[10px] font-semibold text-text-3 uppercase tracking-wider hover:text-text-2 transition-colors"
         >
-          {t('sidebar.modulesTitle')} ({modules.length}/{MODULE_MAP[scanType].length})
+          {t('sidebar.modulesTitle')} ({modules.length}/{available.length})
           {showModules ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
 
         {showModules && (
           <div className="flex flex-wrap gap-1.5 animate-fade-in">
-            {MODULE_MAP[scanType].map(moduleId => (
+            {MODULE_MAP[scanType].map(moduleId => !available.includes(moduleId) ? (
+              <button
+                key={moduleId}
+                type="button"
+                disabled
+                aria-pressed={false}
+                className="text-[10px] px-2 py-1 rounded font-medium bg-surface-3 text-text-3 border border-dashed border-border-1 cursor-not-allowed"
+              >
+                {t(`sidebar.modules.${moduleId}`)} · {t('sidebar.moduleUnavailable')}
+              </button>
+            ) : (
               <button
                 key={moduleId}
                 type="button"
@@ -275,7 +312,7 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
         <button
           type="submit"
-          disabled={!target.trim() || isRunning || isStarting || modules.length === 0}
+          disabled={!normalizeScanTarget(target, scanType) || isRunning || isStarting || modules.length === 0}
           className="btn-primary mt-1"
         >
           {(isRunning || isStarting) ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
@@ -369,6 +406,8 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
 
             {historyLoading ? (
               <div className="flex justify-center py-2"><Loader2 size={14} className="spin text-text-3" /></div>
+            ) : historyError ? (
+              <div role="alert" className="text-[11px] text-red break-words">{historyError}</div>
             ) : history.length === 0 ? (
               <div className="text-[10px] text-text-3 opacity-40 italic">{t('sidebar.noHistory')}</div>
             ) : (
@@ -378,8 +417,9 @@ export function Sidebar({ onScan, onLoadScan, onCompare, isRunning, isStarting =
                   return (
                     <button
                       key={h.scan_id}
+                      disabled={compareMode && h.status !== 'completed'}
                       onClick={() => compareMode ? toggleCompareSelect(h.scan_id) : onLoadScan?.(h.scan_id)}
-                      className={`flex items-center gap-2 w-full text-left px-2 py-1.5 rounded transition-colors group ${
+                      className={`flex items-center gap-2 w-full text-left px-2 py-1.5 rounded transition-colors group disabled:opacity-40 disabled:cursor-not-allowed ${
                         selected ? 'bg-purple/15 border border-purple/30' : 'hover:bg-surface-3'
                       }`}
                     >

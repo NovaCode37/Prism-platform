@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PRISM_VERSION } from '@/lib/version';
 
 const MODULES = [
@@ -185,19 +185,17 @@ function LoadingScreen({ fading, onDone }: { fading: boolean; onDone: () => void
   );
 }
 
+const subscribeToMount = () => () => {};
+
 export function LoadingWrapper({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [fading, setFading] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribeToMount, () => true, () => false);
 
   const handleDone = () => {
     setFading(true);
     setTimeout(() => setLoading(false), 450);
   };
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   if (!mounted) return null;
 

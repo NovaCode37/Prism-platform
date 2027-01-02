@@ -44,6 +44,14 @@ def test_rate_limited_responses_still_carry_cors_headers(monkeypatch):
     assert limited.headers.get("access-control-allow-origin") == ORIGIN
 
 
+def test_watchlist_and_history_preflight(monkeypatch):
+    client = TestClient(_load_app(monkeypatch).app)
+    for method, path in (("PATCH", "/api/watchlist/test"), ("DELETE", "/api/scans")):
+        response = client.options(path, headers={"Origin": ORIGIN, "Access-Control-Request-Method": method})
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == ORIGIN
+
+
 def test_cors_middleware_is_the_outermost_one(monkeypatch):
     from fastapi.middleware.cors import CORSMiddleware
 

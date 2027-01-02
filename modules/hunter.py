@@ -1,11 +1,10 @@
 import dns.resolver
-import requests
 import socket
 from typing import Dict, Any, List, Optional
 import sys
 sys.path.append('..')
 from config import Colors
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 from modules.module_status import annotate, OK, RATE_LIMITED, ERROR
 
 
@@ -57,7 +56,7 @@ class EmailRepLookup:
 
     def _check_disposable(self, domain: str) -> bool:
         proxies = get_proxies()
-        r = requests.get(
+        r = get_with_retry(
             f"https://open.kickbox.com/v1/disposable/{domain}",
             timeout=8,
             proxies=proxies,

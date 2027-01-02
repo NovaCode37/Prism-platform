@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 from jinja2 import Environment, BaseLoader
 
+from config import PRISM_VERSION
 from modules.report_i18n import make_translator
 
 REPORT_TEMPLATE = r"""<!DOCTYPE html>
@@ -531,7 +532,7 @@ REPORT_TEMPLATE = r"""<!DOCTYPE html>
 {% endif %}
 
 <div class="footer">
-  {{ t('report.footer') }} &nbsp;&middot;&nbsp; {{ generated_at }} &nbsp;&middot;&nbsp; PRISM v2.1.1
+  {{ t('report.footer') }} &nbsp;&middot;&nbsp; {{ generated_at }} &nbsp;&middot;&nbsp; PRISM v{{ prism_version }}
 </div>
 
 </div>
@@ -614,6 +615,7 @@ def generate_html_report(
     template = env.from_string(REPORT_TEMPLATE)
 
     context = {
+        "prism_version": PRISM_VERSION,
         "target": target,
         "scan_type": scan_type,
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -841,7 +843,7 @@ PDF_REPORT_TEMPLATE = r"""<!DOCTYPE html>
 {% endif %}
 
 <div class="footer">
-  {{ t('report.footer') }} · {{ generated_at }}
+  {{ t('report.footer') }} · {{ generated_at }} · PRISM v{{ prism_version }}
 </div>
 </body>
 </html>
@@ -870,6 +872,7 @@ def generate_pdf_report(
     template = env.from_string(PDF_REPORT_TEMPLATE)
 
     context = {
+        "prism_version": PRISM_VERSION,
         "target": target,
         "scan_type": scan_type,
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S UTC"),

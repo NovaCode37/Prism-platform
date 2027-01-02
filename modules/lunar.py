@@ -1,7 +1,7 @@
 import os
 import sys
 from typing import Any, Dict, List, Optional
-from modules import get_proxies
+from modules import get_proxies, get_with_retry
 
 import requests
 
@@ -51,7 +51,7 @@ class LunarLookup:
     def _request(self, domain: str, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 self.BASE_URL,
                 params={"domain": domain},
                 headers=self._headers(),

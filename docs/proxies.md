@@ -57,11 +57,28 @@ Setting the variable alone is not proof of egress. Prefer one of:
 
 1. **Logging proxy** — point `MODULE_PROXY` at a proxy that logs CONNECT / request lines; trigger a module lookup and confirm the target host appears in the proxy log.
 2. **Local stub** — the patterns in `tests/test_socks_proxy.py` start a one-connection listener, set `MODULE_PROXY` to it, and assert the listener saw the request.
-3. **Wrong port** — set `MODULE_PROXY` to a closed local port; module requests should fail quickly with a connection error instead of succeeding over the direct path.
+3. **Wrong port** — with `PROXY_DIRECT_FALLBACK=false`, a closed local proxy port should produce a connection error.
 
 ## `LLM_PROXY`
 
 Optional proxy only for the OpenAI-compatible LLM client (`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`). Same URL forms as above. Independent of `MODULE_PROXY` so you can split OSINT egress from model egress.
+
+## Direct retry
+
+The default is `PROXY_DIRECT_FALLBACK=false`. Enable this only if providers may see the host's public IP and receive the same request over a direct connection. Keep it off when your deployment requires all traffic to use a proxy.
+
+Set `PROXY_DIRECT_FALLBACK=true` in the environment of the PRISM application. Leave the existing proxy settings in place. If Compose explicitly lists environment variables, add this setting to the application service's `environment` as well. A Compose substitution file alone does not pass new variables into the container.
+
+The first attempt still uses the configured proxy. A qualifying failure permits **one** direct HTTPS attempt for that request. The next request starts with the proxy again. The direct attempt skips ambient proxy variables, retains TLS verification and the request timeout, and does not follow redirects. It logs the switch without request data, credentials or URLs.
+
+| Request | When a direct attempt is allowed |
+| --- | --- |
+| IPinfo GeoIP, MAC vendor lookup, CoinGecko price feed | A proxy connection failure or timeout with `MODULE_PROXY` configured |
+| AI summary or chat | A failure establishing the proxy tunnel or a connect timeout with `LLM_PROXY` configured. A read timeout may mean the provider already received the prompt, so it never triggers a direct replay. |
+
+An HTTP response from the provider, including a rate limit or service outage, keeps the normal per-provider policy. A 502, 503 or 504 while the proxy is opening an HTTPS tunnel is a connection failure. Proxy authentication failures, access denials and certificate errors do not enable a direct retry. Other modules, user-supplied destinations, session-based calls, uploads, webhooks and external processes keep their existing routes.
+
+To turn this off, remove the flag or set it to `false` and recreate the application container. Each container reads its own configuration.
 
 ## Reverse proxy (inbound)
 

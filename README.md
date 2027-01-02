@@ -9,7 +9,7 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 **[Live Demo](https://getprism.su)** · **[Docker Quick Start](#docker-recommended)** · **[Configuration](docs/CONFIGURATION.md)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Security](SECURITY.md)** · **[Changelog](CHANGELOG.md)** · **[FAQ](#faq)**
 
 [![CI](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/NovaCode37/Prism-platform/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.13.2-7c5cfc?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.15.0-7c5cfc?style=flat-square)](CHANGELOG.md)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-getprism.su-7c5cfc?style=flat-square&logo=firefox)](https://getprism.su)
 [![Firefox Add-on](https://img.shields.io/amo/v/prism-osint?style=flat-square&logo=firefoxbrowser&logoColor=white&label=Firefox%20Add-on&color=ff7139)](https://addons.mozilla.org/en-US/firefox/addon/prism-osint/)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
@@ -43,7 +43,7 @@ Scan a domain, IP, email, phone or username and get WHOIS, DNS, threat intel, br
 - **OPSEC Score**: aggregated 0-100 exposure risk score across data exposure, identity, infrastructure and web security
 - **HTML, PDF, CSV & Markdown reports**: export full scan results as HTML, PDF, CSV, or Markdown (locale-aware EN/RU/DE)
 - **Multi-language UI**: English, Russian, German, French, Spanish, Italian, Polish, Portuguese, and Chinese out of the box (i18n + auto-detect)
-- **Standalone CLI**: run scans headlessly via `python cli.py scan example.com --json`, manage scheduled re-scans with `python cli.py watchlist add example.com --interval 6`, and see which modules `-m` accepts and which are missing an API key with `python cli.py modules`
+- **Standalone CLI**: run scans headlessly via `python cli.py scan example.com --json`, manage scheduled re-scans with `python cli.py watchlist add example.com --interval 6`, see which modules `-m` accepts and which are missing an API key with `python cli.py modules`, list stored scans with `python cli.py history`, and print one of them with `python cli.py show <scan_id>`
 - **Scan history & comparison**: browse past scans, load results, compare two scans side-by-side
 - **Webhook callbacks**: get notified on scan completion with HMAC-signed payloads (SSRF-protected), Slack/Discord formatters
 - **Hardened auth**: header-only API keys (`X-API-Key` / `Bearer`), no query-string secrets, strict CORS, per-principal scan isolation
@@ -60,7 +60,7 @@ PRISM queries 20-odd external sources and puts what comes back in one place. Tar
 **Stack:**
 - **Backend**: Python 3.10+, FastAPI, asyncio, WebSocket, Pydantic, slowapi (rate limiting), xhtml2pdf (PDF)
 - **Frontend**: Next.js 16 (App Router), React, TypeScript, Tailwind CSS, Leaflet (maps)
-- **AI**: OpenRouter (Nvidia Nemotron) or Groq (Llama-3) for summary and chat
+- **AI**: OpenRouter (NVIDIA Nemotron 3.5 Lightning) or Groq (GPT-OSS 20B) for summary and chat
 - **Infrastructure**: Docker, docker-compose, GitHub Actions CI/CD
 - **Tests**: pytest, 500+ cases, network mocked
 
@@ -121,6 +121,7 @@ What PRISM does that those generally do not: results stream into a browser while
 | Infostealer Exposure | Machines infected by stealers carrying the target's credentials (opt-in) | Hudson Rock |
 | Domain Exposure | Yearly exposure trend, malware families, affected services (opt-in) | Lunar |
 | NetAPI | Compromised domain / IP feed check, Top 1M rank, registration and reverse IP with a free key (opt-in) | NetAPI (optional) |
+| DarkEye | Email/domain mentions on ransomware leak sites and in breach, lead-list and stealer data | HaveIBeenRansom / Breach House |
 | Website Analyzer | Tech stack, emails, social links, metadata | none |
 | Email Reputation | DNS-based email rep (MX, SPF, DMARC, disposable check) | none |
 | SMTP Verify | Mailbox existence check via SMTP handshake | none |
@@ -248,7 +249,9 @@ Nothing to clone and nothing to build:
 docker run -p 8080:8080 -e ALLOW_ANON_API=true ghcr.io/novacode37/prism-platform:latest
 ```
 
-Images are published for `linux/amd64` and `linux/arm64`, so this works on a Raspberry Pi or an ARM VPS as well. Tags follow releases: `latest`, the minor line (for example `2.13`) and the exact version (`2.13.2`), plus `edge` built from `main`.
+Images are published for `linux/amd64` and `linux/arm64`. Pin `2.15.0` for repeatable deployments, use `2.15` for patch updates, or use `latest` for the newest release. Manual builds from `main` use `edge`.
+
+For a persistent installation, use [docker-compose.release.yml](docker-compose.release.yml) with your own `.env`. It pulls the published image and listens on `127.0.0.1:8080` by default. **Upgrading an existing host?** Follow the [backup and migration guide](docs/DOCKER_UPGRADE.md) before recreating your container. Older versions could keep history and schedules inside the container.
 
 If you need somewhere to put it, [Timeweb Cloud](https://timeweb.cloud/?i=146939) rents plain Linux servers by the month. That is a referral link: same price to you, and it pays for this project's domain.
 
@@ -317,6 +320,7 @@ The handful most people touch:
 | `TRUST_PROXY_HEADERS` + `FORWARDED_ALLOW_IPS` | Needed behind nginx or Caddy, so rate limiting sees the real client address |
 | `PRISM_BASE_PATH` | Serve PRISM under a subpath such as `/prism` |
 | `MODULE_PROXY` / `LLM_PROXY` | Route module and AI traffic through a proxy ([guide](docs/proxies.md)) |
+| `PROXY_DIRECT_FALLBACK` | Optional [direct retry](docs/proxies.md#direct-retry) for IPinfo, MAC vendors, CoinGecko prices and AI. Off by default. The provider can see the host IP. |
 | `OPENROUTER_API_KEY` / `GROQ_API_KEY` | Turn on the AI summary and chat |
 
 Every variable, both auth modes in full, the nginx and Caddy examples, subpath
@@ -443,10 +447,9 @@ if it passes.
 
 ## Roadmap
 
-Everything through **2.10** has shipped. The full history, release by
-release, is in the [changelog](CHANGELOG.md).
+See the [latest release](https://github.com/NovaCode37/Prism-platform/releases/latest) and the [changelog](CHANGELOG.md) for shipped features and fixes.
 
-### v2.11 (planned)
+### Under consideration
 - [ ] Username checks for the sites that serve identical HTML for every name: needs their APIs rather than page scraping
 - [ ] *(exploring)* AI OSINT agent: autonomous multi-module investigation
 
@@ -534,6 +537,8 @@ Try the live demo, or spin it up with the one-command Docker demo.
 **Which LLM does the AI summary use?**
 Any OpenAI-compatible endpoint. OpenRouter, Groq, GigaChat and a local Ollama all work. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env` to point at your own provider, plus `LLM_PROXY` if the request needs to go through a proxy. Every key you configure becomes a provider, and they are tried in order until one answers, so a blocked or rate-limited provider falls through to the next.
 
+OpenRouter defaults to `nvidia/nemotron-3.5-lightning:free`. Groq defaults to `openai/gpt-oss-20b`. If you pinned a retired model, update or clear `LLM_MODEL` for OpenRouter or `GROQ_MODEL` for Groq and recreate the application container.
+
 **How do I run the AI locally, with nothing leaving the machine?**
 The compose file ships an Ollama service behind a profile, so it stays out of the way unless you ask for it:
 
@@ -594,7 +599,7 @@ PRISM is built by one person, with AI assistance as part of the workflow. Everyt
 PRISM stands on the shoulders of excellent open-source projects and public data sources.
 
 **Tools & techniques**
-- [Maigret](https://github.com/soxoj/maigret): username search across thousands of sites (run as a subprocess; included in requirements.txt, not in the Docker image, where the module reports itself as skipped)
+- [Maigret](https://github.com/soxoj/maigret) provides optional username search across thousands of sites. The Python requirements include it. The standard Docker image omits it, so the dashboard shows it as unavailable and leaves it out of automatic selections. Explicit API requests still report it as skipped when absent.
 - Username heuristics inspired by [Sherlock](https://github.com/sherlock-project/sherlock) and [Blackbird](https://github.com/p1ngul1n0/blackbird)
 
 **Data sources & APIs**

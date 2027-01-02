@@ -37,7 +37,7 @@ function useDateTime() {
 
 export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onShortcuts }: Props) {
   const { date, time } = useDateTime();
-  const { theme, toggleTheme, mounted } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { locale, setLocale, t } = useTranslations();
 
   return (
@@ -46,18 +46,24 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
         <Menu size={18} />
       </button>
 
-      <button onClick={onHome} className="flex items-center gap-2.5 cursor-pointer group shrink-0">
-        <Logo size={26} />
-        <span className="font-brand text-[15px] tracking-tight text-text-1 group-hover:text-white transition-colors">
-          PRISM
-        </span>
-        <span
-          className="text-[9px] font-bold tracking-widest px-1.5 py-0.5 rounded-full text-white"
+      <div className="flex items-center gap-2.5 shrink-0">
+        <button onClick={onHome} className="flex items-center gap-2.5 cursor-pointer group">
+          <Logo size={26} />
+          <span className="font-brand text-[15px] tracking-tight text-text-1 group-hover:text-white transition-colors">
+            PRISM
+          </span>
+        </button>
+        <a
+          href={`https://github.com/NovaCode37/Prism-platform/releases/tag/v${PRISM_VERSION}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`PRISM v${PRISM_VERSION} · GitHub`}
+          className="text-[9px] font-bold tracking-widest px-1.5 py-0.5 rounded-full text-white hover:underline focus-visible:outline-2"
           style={{ background: 'linear-gradient(135deg,#4f8ef7,#7c5cfc)' }}
         >
           v{PRISM_VERSION}
-        </span>
-      </button>
+        </a>
+      </div>
 
       <div className="flex-1 flex items-center justify-center gap-4">
         <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-text-2 uppercase tracking-widest">
@@ -135,7 +141,7 @@ export function Topbar({ status, usage, onHome, onWatchlist, onMenuToggle, onSho
           title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme (Alt+T)`}
           aria-label={t('topbar.toggleTheme')}
         >
-          {mounted ? (theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />) : <Sun size={15} />}
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
         <a
           href="https://addons.mozilla.org/en-US/firefox/addon/prism-osint/"

@@ -6,8 +6,24 @@ from typing import Dict, Any, Optional
 import sys
 sys.path.append('..')
 from config import Colors, NUMVERIFY_API_KEY, USER_AGENT
-from modules import get_proxies
-from modules.module_status import annotate, OK, ERROR
+from modules import get_proxies, get_with_retry
+from modules.module_status import annotate, OK, ERROR, RATE_LIMITED
+
+
+def _reverse_failure_reason(reason: str) -> str:
+    # Never include the requested phone number, provider URL or exception text.
+    code = reason.removeprefix("HTTP ")
+    if reason.startswith("HTTP ") and len(code) == 3 and code.isdigit():
+        return reason
+    return {
+        "ProxyError": "proxy unavailable",
+        "ConnectTimeout": "connection timeout",
+        "ReadTimeout": "response timeout",
+        "Timeout": "timeout",
+        "ConnectionError": "connection error",
+        "SSLError": "TLS error",
+        "JSONDecodeError": "invalid response",
+    }.get(reason, "request failed")
 
 
 class HLRLookup:
@@ -202,7 +218,7 @@ class HLRLookup:
 
         try:
             proxies = get_proxies()
-            r = requests.get(
+            r = get_with_retry(
                 f"https://api.numlookupapi.com/v1/validate/{clean}",
                 headers={"User-Agent": USER_AGENT},
                 timeout=10,
@@ -236,7 +252,7 @@ class HLRLookup:
                 try:
                     import re
                     proxies = get_proxies()
-                    r = requests.get(
+                    r = get_with_retry(
                         site_url,
                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
                         timeout=8,
@@ -266,7 +282,9 @@ class HLRLookup:
                     result["sources_failed"].append({"source": site_name, "reason": type(e).__name__})
 
         if result["sources_failed"] and not result["sources"]:
-            annotate(result, ERROR, "All reverse lookup sources failed")
+            reasons = sorted({_reverse_failure_reason(f["reason"]) for f in result["sources_failed"]})
+            status = RATE_LIMITED if reasons == ["HTTP 429"] else ERROR
+            annotate(result, status, f"Reverse lookup unavailable ({', '.join(reasons)}).")
 
         return result
 

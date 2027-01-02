@@ -72,8 +72,10 @@ docker compose up -d --force-recreate
 | `WATCHLIST_POLL_SECONDS` | How often the scheduler checks for due watchlists (default `60`)     |
 | `LLM_BASE_URL`       | OpenAI-compatible chat-completions URL; overrides the provider default   |
 | `LLM_API_KEY`        | Key for `LLM_BASE_URL`; falls back to `OPENROUTER_API_KEY`/`GROQ_API_KEY`|
-| `LLM_MODEL`          | Model name for AI summary and chat; overrides the provider default       |
+| `LLM_MODEL`          | Custom or OpenRouter model. OpenRouter defaults to `nvidia/nemotron-3.5-lightning:free` |
+| `GROQ_MODEL`         | Groq model for summary and chat. Defaults to `openai/gpt-oss-20b` |
 | `LLM_PROXY`          | Optional `http(s)://` or `socks5://` proxy for outbound LLM requests ([guide](proxies.md)) |
+| `PROXY_DIRECT_FALLBACK` | Default `false`. Allow one [direct HTTPS retry](proxies.md#direct-retry) after eligible proxy failures. This reveals the host's public IP to the provider. |
 
 ## Reverse proxy
 
@@ -158,7 +160,7 @@ prism.example.com {
 | `CENSYS_PAT` (alias `CENSYS_API_KEY`) | Host lookup by IP                | Credit-based     |
 | `NETAPI_API_KEY`                  | Domain / reverse IP lookup           | 50 req/day       |
 | `OPENROUTER_API_KEY`              | AI summary (Nvidia Nemotron)         | Free tier        |
-| `GROQ_API_KEY`                    | AI fallback (Llama-3 instant)        | Free tier        |
+| `GROQ_API_KEY`                    | AI fallback (GPT-OSS 20B)           | Plan-dependent   |
 | `TELEGRAM_BOT_TOKEN`              | Telegram user lookup                 | Free             |
 | `LEAK_LOOKUP_API_KEY`             | Breach database                      | Limited free     |
 | `GITHUB_TOKEN`                    | GitHub recon, 5,000 req/h instead of 60 | Free          |
@@ -180,12 +182,15 @@ prism.example.com {
 | `ABUSEIPDB_API_KEY`  |Checks if an IP address has been reported for malicious activity | No | AbuseIPDB Dashboard  |
 | `SHODAN_API_KEY`     |Searches for internet-connected devices and open ports | No | Shodan Developer Dashboard     |
 | `NETAPI_API_KEY`     | Turns on the NetAPI module and adds `lookup-domain` / `lookup-ip` (registrar, dates, network, domains on an IP). The compromised check and Top 1M rank need no key, only `NETAPI_ENABLED` | No | NetAPI account page (free account) |
+| `DARKEYE_HIBR_API_KEY` | DarkEye module: searches an email or domain in HaveIBeenRansom's ransomware and breach listings | No | HaveIBeenRansom account (API docs: haveibeenransom.com/howapi) |
+| `DARKEYE_BREACHHOUSE_API_KEY` | DarkEye module: searches an email or domain in Breach House's ransomware, breach, lead-list and stealer records. Either DarkEye key enables the module | No | Breach House account (API docs: breach.house/docs) |
 | `TELEGRAM_BOT_TOKEN` | Sends automated scan alerts and reports directly to a Telegram channel | No | Telegram BotFather |
 | `GITHUB_TOKEN`       | Optional token for the GitHub API. Without it the unauthenticated limit is 60 requests an hour. A fine-grained token with no permissions works for public profile reads. | No | GitHub Developer Settings |
 | `MAIGRET_BIN`        | Path to a `maigret` binary when it is not on `PATH` | No | System path |
 | `MAIGRET_MAX_RUNTIME`| Seconds before a maigret search is stopped (default 600) | No | Set an integer value |
 | `CENSYS_PAT`         | Personal access token for the Censys Platform API. `CENSYS_API_KEY` is accepted as an alias | No | Censys Platform: My Account > Personal Access Tokens > Create New Token |
 | `CENSYS_ORG_ID`      | Organization ID sent with each Censys request. Needed only when the token belongs to a Starter or Enterprise organization; leave empty for a free personal account | No | Shown under "Current Organization" on the Personal Access Tokens page |
+| `NANO_RPC_URL`       | Nano node RPC endpoint used by Crypto Lookup for Nano (XNO) balances (`account_balance` action). Defaults to the public Rainstorm City node, `https://rainstorm.city/api`, which needs no key. Point it at your own node (for example `http://127.0.0.1:7076`) to avoid sending looked-up addresses to a third party | No | Your own Nano node, or leave unset for the default |
 | `ALLOWED_ORIGINS`    | Configures CORS settings to restrict which frontend domains can talk to your backend | No | Set to a comma-separated list of domains |
 | `PRISM_BASE_PATH`    | Public backend path prefix for reverse proxy subpath deployments | No | Set to `/prism` or leave empty |
 | `PRISM_UI_API_KEY`   | Public browser UI key injected into the Docker-served UI | No | Use an accepted UI-scoped value from `API_KEYS` |

@@ -15,6 +15,8 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     strategy:
+      # Serialize Python checks for both tagged and manually dispatched images.
+      max-parallel: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && 1 || 2 }}
       matrix:
         python-version: ["3.10", "3.11"]
 
@@ -92,13 +94,14 @@ jobs:
         run: |
           npm run test:urls
           npm run test:i18n
-          npm run test:components
+          npm run test:components -- --maxWorkers=1
           npm run test:i18n-lookup
           npm run test:scan-target
           npm run test:encoder
           npm run test:version
           npm run test:risk-levels
           npm run test:scan-diff
+          npm run test:watchlist-csv
           npm run test:get-scan
 
       - name: Build

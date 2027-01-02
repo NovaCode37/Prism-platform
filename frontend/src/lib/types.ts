@@ -21,6 +21,7 @@ export interface ScanMeta {
   modules: string[];
   started_at?: string;
   completed_at?: string;
+  save_failed?: boolean;
 }
 
 export interface OpsecCategory {
@@ -133,7 +134,7 @@ export interface PhoneData {
   line_type?: string;
   region?: string;
   timezones?: string[];
-  reverse?: { name?: string; address?: string; source?: string };
+  reverse?: { name?: string; address?: string; source?: string } | null;
   error?: string;
 }
 
@@ -263,6 +264,27 @@ export interface NetAPIData extends ModuleStatusFields {
     domains?: { domain: string; registrar?: string | null; top1m_rank?: number | null; in_compromised_feed?: boolean | null }[];
   } | null;
   lookup_error?: string | null;
+}
+
+export interface DarkEyeRecord {
+  product: 'HaveIBeenRansom' | 'Breach House';
+  category: 'ransomware' | 'breach' | 'leads' | 'stealer';
+  id?: string | null;
+  title?: string | null;
+  website?: string | null;
+  group?: string | null;
+  country?: string | null;
+  discovered?: string | null;
+  post_url?: string | null;
+  identities_found?: number | null;
+}
+
+export interface DarkEyeData extends ModuleStatusFields {
+  target?: string;
+  target_type?: 'domain' | 'email';
+  total?: number;
+  records?: DarkEyeRecord[];
+  products?: { product: string; status: ModuleStatus; truncated?: boolean; error?: string | null }[];
   error?: string | null;
 }
 
@@ -324,6 +346,7 @@ export interface ScanResults {
   wayback?: WaybackData;
   opsec?: OpsecScore;
   phone?: PhoneData;
+  phone_owner?: ModuleStatusFields & { error?: string | null };
   telegram?: TelegramData;
   emailrep?: EmailRepData;
   smtp?: SmtpData;
@@ -332,6 +355,7 @@ export interface ScanResults {
   hudsonrock?: HudsonRockData;
   lunar?: LunarData;
   netapi?: NetAPIData;
+  darkeye?: DarkEyeData;
   website?: Record<string, unknown>;
   dorks?: string[];
   censys?: CensysData;

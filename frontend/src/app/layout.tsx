@@ -6,7 +6,7 @@ import { PRISM_VERSION } from '@/lib/version';
 
 const SITE_URL = 'https://getprism.su';
 const OG_IMAGE = 'https://raw.githubusercontent.com/NovaCode37/Prism-platform/main/docs/pics/main_showcase/main_showcase.png';
-const TITLE = 'PRISM - Self-Hosted OSINT Platform';
+const TITLE = `PRISM v${PRISM_VERSION} - Self-Hosted OSINT Platform`;
 const DESCRIPTION =
   'Self-hosted OSINT platform with 22+ modules. Recon any domain, IP, email, phone, or username in one real-time dashboard with an entity graph, OPSEC score, and HTML/PDF reports. Free, open source, runs with one docker compose up.';
 
@@ -33,6 +33,7 @@ export const metadata: Metadata = {
   authors: [{ name: 'Savelii Golubev', url: 'https://github.com/NovaCode37' }],
   creator: 'Savelii Golubev',
   applicationName: 'PRISM',
+  generator: `PRISM ${PRISM_VERSION}`,
   alternates: { canonical: SITE_URL },
   openGraph: {
     title: TITLE,
@@ -102,9 +103,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT }} />
       </head>
       <body className="min-h-screen bg-bg text-text-1 antialiased prism-ready">
-        <I18nProvider>
-          <LoadingWrapper>{children}</LoadingWrapper>
-        </I18nProvider>
+        <LoadingWrapper>
+          <I18nProvider>{children}</I18nProvider>
+        </LoadingWrapper>
       </body>
     </html>
   );
