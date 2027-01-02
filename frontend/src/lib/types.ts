@@ -231,6 +231,41 @@ export interface LunarData extends ModuleStatusFields {
   error?: string;
 }
 
+export interface NetAPIData extends ModuleStatusFields {
+  target?: string;
+  target_type?: 'domain' | 'ip';
+  listed_now?: boolean | null;
+  listed_ever?: boolean | null;
+  matched_value?: string | null;
+  first_seen?: string | null;
+  last_seen?: string | null;
+  block_reason?: string | null;
+  threat_type?: string | null;
+  registrar?: string | null;
+  in_top_1m?: boolean | null;
+  rank?: number | null;
+  rank_in_tld?: number | null;
+  rank_snapshot?: string | null;
+  rank_error?: string | null;
+  lookup?: {
+    found?: boolean;
+    registrar?: string | null;
+    registered_on?: string | null;
+    expires_on?: string | null;
+    ip?: string | null;
+    ip_country?: string | null;
+    asn?: number | null;
+    network?: string | null;
+    dns?: string[];
+    dns_provider?: string | null;
+    ip_domains?: number | null;
+    total?: number | null;
+    country?: string | null;
+    domains?: { domain: string; registrar?: string | null; top1m_rank?: number | null; in_compromised_feed?: boolean | null }[];
+  } | null;
+  lookup_error?: string | null;
+}
+
 export interface DarkEyeRecord {
   product: 'HaveIBeenRansom' | 'Breach House';
   category: 'ransomware' | 'breach' | 'leads' | 'stealer';
@@ -319,6 +354,7 @@ export interface ScanResults {
   gravatar?: GravatarData;
   hudsonrock?: HudsonRockData;
   lunar?: LunarData;
+  netapi?: NetAPIData;
   darkeye?: DarkEyeData;
   website?: Record<string, unknown>;
   dorks?: string[];
